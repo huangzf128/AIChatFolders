@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-12-13
+
+### Added
+
+* The injected "Add to Folder" menu item is now tinted amber (`#D97706`) so it is easy to spot among the host's 4-5 native menu entries. One shared CSS rule on `.aichat-folder-menu-item` covers all four platforms — no adapter changes. A single tone is used with no `prefers-color-scheme` branch because amber-600 stays legible on both light (~3.2:1) and dark (~4.2–5.3:1) popovers, and a colour-scheme query would misjudge users who set each platform's own Light/Dark toggle opposite to the OS theme.
+
+### Fixed
+
+* Fixed "Add to Folder" no longer injecting on Claude after its Base UI / sidebar rewrite. Updated the stale selectors: `historySelector` `div.flex.flex-col` → `[data-testid="sidebar"]`, `rowSelector` `div[data-row-key]` → `li.sb-row, li[data-row-key]` (the row wrapper changed tag from `<div>` to `<li>`, so `closest()` never matched and no chat id was ever resolved), `itemSelector` `[role="menu"] div:first-child` → `[role="menu"] div[role="group"]`, and the row-title lookup now prefers `span[dir="auto"]`.
+* Fixed the injected Claude menu item still missing after the selector fix, because Claude's Base UI popup mounts asynchronously and was absent when `createMenuItem()` ran 50ms after the click. `ClaudeAdapter` now resolves the container via a new `resolveMenuContainer()` (visible, populated menu only — Claude portals menus to `document.body`) and retries every 25ms for up to 60 attempts (~1.5s); an `injectGeneration` token cancels superseded retry chains so a newer click cannot inject into the wrong menu.
+
 ## [1.3.6] - 2026-11-13
 
 ### Fixed

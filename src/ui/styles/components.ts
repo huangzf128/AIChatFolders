@@ -113,5 +113,24 @@ export const ComponentStyles = `
 	}
 	.btn-danger { background: #e74c3c; color: white; }
 	.btn-danger:hover { background: #c0392b; }
-	
+
+	/* ------------------------------ */
+	/* --- "Add to Folder" menu item --- */
+	/* ------------------------------ */
+	/* One rule tints the whole item, label included. The injected item inherits
+	   the platform's popover background, so the amber has to survive both a
+	   near-white and a near-black menu. No single tone reaches the 4.5:1
+	   small-text bar on both (the maths caps the balanced optimum at ~3.7:1),
+	   but amber-600 sits at ~3.2:1 on white and ~4.2-5.3:1 on the dark
+	   surfaces these platforms actually use, which reads fine in practice.
+
+	   The universal selector matters — each platform nests the icon and label
+	   differently (Claude uses sibling spans, ChatGPT adds a
+	   data-menu-row-content wrapper, Gemini uses a Material font icon), and
+	   it also reaches the SVGs, whose stroke/fill are currentColor. */
+	.aichat-folder-menu-item,
+	.aichat-folder-menu-item * {
+		color: #d97706 !important;
+	}
+
 `;

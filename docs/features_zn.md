@@ -107,7 +107,7 @@
 |--------|----------------------------------------------------|--------------------------------------------|-------------------------------|
 | ChatGPT | 从 `#client-bootstrap` 脚本解析 `session.account.id` | 优先点击 `a[href*="/c/"]`，回退 History API | `div[role="menu"]` |
 | Gemini | 从 `<meta name="og-profile-acct">` 或 `WIZ_global_data` 提取 | 滚动加载历史列表并点击对应链接，回退全页跳转 | `div.mat-mdc-menu-content`    |
-| Claude | 从 localStorage 的 `__qk_hint_account_uuid` 或通过 React Fiber 注入桥接（MAIN world） | 点击 `a[href*="/chat/"]`，回退 History API | `[role="menu"] div:first-child` |
+| Claude | 从 localStorage 的 `__qk_hint_account_uuid` 或通过 React Fiber 注入桥接（MAIN world） | 点击 `a[href*="/chat/"]`，回退 History API | `[role="menu"] div[role="group"]` |
 | DeepSeek | 读取 `localStorage.userToken`，调用 `/api/v0/users/current` 获取 ID | 点击 `a[href*="/a/chat/s/"]`，回退 History API | `.ds-floating-position-wrapper .ds-dropdown-menu` |
 
 **MAIN-world 桥接脚本**：内容脚本运行在孤立世界（ISOLATED world），既无法访问页面自身的 `fetch`/XHR 调用，也无法访问 React Fiber 内部属性。为此，扩展为每个平台各注入一个专属的 MAIN-world 桥接脚本——`claude-main-bridge.js`、`gemini-main-bridge.js`、`chatgpt-main-bridge.js`、`deepseek-main-bridge.js`——用于读取账户信息（Claude）和/或拦截原生删除请求（四个平台均有），再通过 `CustomEvent` 把结果传回孤立世界。

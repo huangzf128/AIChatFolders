@@ -21,10 +21,20 @@ const UUID_PATTERN = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 export class ClaudeAdapter extends LeftSidebarAdapter {
     platformId = 'claude';
-    // Selector for Claude's action menu container (adjust selector based on actual DOM inspection)
-    itemSelector = '[role="menu"] div:first-child';
-	protected override historySelector = 'div.flex.flex-col';
-	protected override rowSelector = 'div[data-row-key]';
+    // Selector for Claude's action menu container. Claude's menu is a Base UI
+    // popup with the shape:
+    //   [role="menu"] > div[data-cds-sheet-scroll] > div[role="presentation"]
+    //                                               + div[role="group"] > div[role="menuitem"]*
+    // Native items live inside the [role="group"], so that's where ours must go.
+    itemSelector = '[role="menu"] div[role="group"]';
+	// Claude sidebar row shape (confirmed via inspection):
+	//   DIV[data-testid="sidebar"] > ... > UL > LI.sb-row[data-row-key="chat:<uuid>"]
+	//     > B.sb-dot + A[href="/chat/<uuid>"] > SPAN[dir="auto"]   (title text)
+	//                + BUTTON[aria-haspopup="menu"]              (the "..." trigger)
+	// The row wrapper is an <li> now (was a <div>), and the title span dropped
+	// the old "flex-1 / inline-block" classes in favour of "dir=auto".
+	protected override historySelector = '[data-testid="sidebar"]';
+	protected override rowSelector = 'li.sb-row, li[data-row-key]';
 	protected override linkSelector = 'a[href*="/chat/"]';
 
 	// Collapse AI Answers — see LeftSidebar.ts for the shared mechanics.
@@ -77,7 +87,7 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 	*/
 	protected override getRowTitle(linkEl: HTMLElement | null): string {
 		// Prefer targeting the main title container (works for most AI sidebars)
-		const innerSpan = linkEl?.querySelector('span.flex-1 span.inline-block');
+		const innerSpan = (linkEl?.querySelector('span[dir="auto"]') || linkEl?.querySelector('span.flex-1 span.inline-block')) as HTMLElement | null;
 		if (innerSpan && innerSpan.textContent) {
 			return innerSpan.textContent.trim();
 		}
@@ -116,12 +126,61 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 		return { id: chatId, title };
 	}
 
-	protected createMenuItem(): void {
-        const menuContainer = document.querySelector(this.itemSelector);
-        if (!menuContainer || menuContainer.querySelector('.aichat-folder-menu-item')) return;
+	/**
+	 * Resolves the container our item should be appended to: the [role="group"]
+	 * holding the native menuitems inside the currently open menu. Claude
+	 * portals its menu to the document body and only mounts it while open, so
+	 * there is at most one populated menu at a time — but we still prefer a
+	 * visible one to be safe.
+	 */
+	private resolveMenuContainer(): HTMLElement | null {
+		const menus = Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]'));
+		const populated = menus.filter((m) => m.querySelector('[role="menuitem"]'));
+		const visible = populated.filter((m) => m.offsetParent !== null);
+		const root = (visible.length ? visible : populated).pop() ?? null;
+		if (!root) return null;
+		const group = root.querySelector<HTMLElement>('div[role="group"]');
+		if (group) return group;
+		// Fallback: some menus skip the group wrapper and place items directly.
+		const firstItem = root.querySelector<HTMLElement>('[role="menuitem"]');
+		return firstItem?.parentElement ?? null;
+	}
 
+	protected createMenuItem(): void {
+		// The base class calls this ~50ms after the click, but Claude's Base UI
+		// popup mounts asynchronously — it is still absent at 50ms in practice — so
+		// retry briefly until the real menu appears instead of giving up.
+		const generation = ++this.injectGeneration;
+		if (this.injectRetryTimer) {
+			clearTimeout(this.injectRetryTimer);
+			this.injectRetryTimer = null;
+		}
+		this.tryInject(generation, 0);
+	}
+
+	// Token identifying the most recent injection attempt; a newer click
+	// supersedes an in-flight retry chain so it can't inject into the wrong menu.
+	private injectGeneration = 0;
+	private injectRetryTimer: any = null;
+
+	private tryInject(generation: number, attempt: number): void {
+		if (generation !== this.injectGeneration) return;
+
+		const menuContainer = this.resolveMenuContainer();
+		if (!menuContainer) {
+			const MAX_ATTEMPTS = 60;	// ~1.5s at 25ms intervals
+			if (attempt >= MAX_ATTEMPTS) return;
+			this.injectRetryTimer = setTimeout(() => this.tryInject(generation, attempt + 1), 25);
+			return;
+		}
+
+		if (menuContainer.querySelector('.aichat-folder-menu-item')) return;
+		this.injectMenuButton(menuContainer);
+	}
+
+	private injectMenuButton(menuContainer: HTMLElement): void {
         const button = document.createElement('div');
-        button.className = 'aichat-folder-menu-item cds-reset flex w-full items-center gap-xs compact:px-2 comfortable:px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] rounded text-body select-none outline-none data-[disabled]:opacity-50 data-[disabled]:pointer-events-none text-primary data-[highlighted]:bg-fill-ghost-hover justify-between data-[popup-open]:bg-fill-ghost-hover';
+        button.className = 'aichat-folder-menu-item cds-reset flex w-full items-center gap-xs px-2.5 py-[calc((var(--cds-h-control)-var(--cds-leading-body))/2)] rounded text-body font-normal font-control select-none outline-none data-[disabled]:opacity-50 data-[disabled]:pointer-events-none text-primary data-[highlighted]:bg-fill-ghost-hover justify-between data-[popup-open]:bg-fill-ghost-hover';
 		button.setAttribute('role', 'menuitem');
         button.innerHTML = `
 			<span class="flex size-icon shrink-0 items-center justify-center">${ICONS.GPT_MENU_ADD_FOLDER}</span>

@@ -18,6 +18,10 @@ leaving the native menu.
   existing native menu item's classes, so it inherits the host site's
   own dark/light theme and spacing instead of looking like a foreign
   element.
+- **Visually distinct from native entries**: the injected item is tinted
+  amber (`#D97706`) so users can find it among 4-5 host-provided items
+  without reading every label. Applied by a single shared CSS rule
+  (`.aichat-folder-menu-item`), no per-adapter code.
 - **Clean handoff back to the native UI**: picking a folder saves the
   chat and closes both our cascade menu and the native menu it's
   anchored inside, leaving no leftover open menu behind.
@@ -95,12 +99,12 @@ leaving the native menu.
 
 ### Per-platform fallback
 - **ClaudeAdapter**: Claude's "Show more" expanded history view
-  replaces the main chat panel with a `<table data-cds="DataTable">`
+  replaces the main chat panel with a `<table data-cds="Table">`
   listing recent chats, structurally unrelated to the sidebar — the
   primary `historySelector`/`rowSelector` lookup never matches a click
   there. `resolveFallbackTargetChat()` is overridden to:
   1. Match the click against a row via
-     `#main-content table[data-cds="DataTable"] tr`.
+     `div.dframe-content-inner table[data-cds="Table"] tr`.
   2. Extract the chat id from that row's `a[href*="/chat/"]`, same as
      the normal path (`cleanChatId()` on the last href segment).
   3. Resolve the title from `row.querySelector('span.truncate')` —
@@ -128,6 +132,44 @@ leaving the native menu.
 - Clicking a folder row: saves the chat to that folder
   (`aichat:save-to-folder` custom event), removes our cascade menu,
   and calls `closeNativeMenu()` to close the native menu too.
+
+### Injected item accent colour
+- **Where it lives**: `ComponentStyles` in
+  `src/ui/styles/components.ts`, which is already concatenated into
+  `GlobalStyles` and injected into `<head id="aichat-styles">` by
+  `RightSidebar.injectStyles()`. Because all four adapters give their
+  injected node the same `.aichat-folder-menu-item` class, **one rule
+  covers every platform** — no adapter changes, no per-platform styling.
+- **The rule**:
+  ```css
+  .aichat-folder-menu-item,
+  .aichat-folder-menu-item * {
+      color: #d97706 !important;
+  }
+  ```
+  The universal selector is required, not incidental: each platform
+  nests its icon and label differently (Claude uses sibling `<span>`s,
+  ChatGPT adds a `data-menu-row-content` wrapper, Gemini renders a
+  Material `<mat-icon>` font icon). It also reaches the SVGs, whose
+  `stroke`/`fill` are `currentColor`, so setting `color` repaints them
+  without touching those attributes. `!important` is needed because
+  the hosts override with Tailwind utilities (`text-primary`) or
+  Material's own menu-item styles.
+- **Why one tone and no `prefers-color-scheme` branch**: the item
+  inherits whatever background the host popover paints, so the accent
+  must survive a near-white and a near-black menu. No single hue
+  reaches the 4.5:1 small-text bar on both (the balanced optimum caps
+  out around 3.7:1), but amber-600 measures ~3.2:1 on white and
+  ~4.2–5.3:1 on the dark surfaces these platforms actually use. A
+  colour-scheme media query would be wrong anyway: each platform has
+  its own Light/Dark toggle, so `prefers-color-scheme` (which tracks
+  only the OS) would misjudge a user who set the site theme opposite
+  to the system theme.
+- **Scope of the tint**: the whole item — folder icon, "Add to Folder"
+  label, and the trailing `▶` chevron — so the entry reads as one
+  unit. The label is deliberately not left at the host's colour: it
+  sits inside the same amber block and a mixed-colour entry looked
+  inconsistent.
 
 ### Files Involved
 - `src/adapters/LeftSidebar.ts` — `initClickListener`,
@@ -162,7 +204,28 @@ leaving the native menu.
   either layout.
 - `src/adapters/ClaudeAdapter.ts` — same, plus a
   `resolveFallbackTargetChat()` override for the expanded history
-  table; inherits the default `closeNativeMenu()`.
+  table; inherits the default `closeNativeMenu()`. Its selectors were
+  re-keyed in 2026-12 after Claude's Base UI / sidebar rewrite:
+  `historySelector` = `[data-testid="sidebar"]`, `rowSelector` =
+  `li.sb-row, li[data-row-key]` (the row wrapper moved from `<div>` to
+  `<li>`, which broke every `closest()` lookup), `itemSelector` =
+  `[role="menu"] div[role="group"]`, and `getRowTitle()` now prefers
+  `span[dir="auto"]` (the old `flex-1`/`inline-block` classes are gone).
+  Two extra methods handle the new menu lifecycle:
+  - `resolveMenuContainer()` — Claude portals its menu to `document.body`
+    and only mounts it while open, so a plain global `querySelector` can
+    hit a stale hidden menu. It filters to menus that actually contain a
+    `[role="menuitem"]`, prefers a visible one (`offsetParent !== null`),
+    and returns that menu's `div[role="group"]` (falling back to the
+    first menuitem's parent if a menu omits the group wrapper).
+  - `createMenuItem()` / `tryInject()` — the base class calls
+    `createMenuItem()` ~50ms after the click, but the Base UI popup is
+    still absent at that point. Instead of giving up, it starts a retry
+    chain polling `resolveMenuContainer()` every 25ms for up to 60
+    attempts (~1.5s) and injects as soon as a container resolves. An
+    `injectGeneration` token is bumped on each click so a newer click
+    supersedes an in-flight chain and can never inject into the wrong
+    menu.
 - `src/adapters/GeminiAdapter.ts` — same as ChatGPT/DeepSeek, plus a
   `closeNativeMenu()` override that clicks `.cdk-overlay-backdrop`
   directly.
@@ -180,11 +243,22 @@ leaving the native menu.
   stop matching and `closeNativeMenu()` would silently fall through to
   the base Escape behavior, which may or may not close it.
 - Claude's `resolveFallbackTargetChat()` is keyed to the current
-  `#main-content table[data-cds="DataTable"]` markup of the expanded
+  `div.dframe-content-inner table[data-cds="Table"]` markup of the expanded
   "Show more" view. If Claude changes that view's structure again, the
   fallback would silently stop matching and "Add to Folder" would once
   more fail to inject there — the same class of risk the primary
   sidebar lookup already has, just for a second DOM shape.
+- Claude's `tryInject()` retry chain gives the Base UI popup ~1.5s
+  (60 × 25ms) to mount. If a slow machine ever exceeds that, the
+  injection silently no-ops for that click — the user has to reopen the
+  menu. Raising `MAX_ATTEMPTS` would widen the window at the cost of
+  keeping a timer alive longer after a click that never opened a menu.
+- Claude's `resolveMenuContainer()` distinguishes the live menu from a
+  stale hidden one by `offsetParent !== null`. If Claude ever renders
+  menus in a way that leaves a *visible* empty shell alongside the real
+  one, the "prefer visible" filter could pick the wrong node; the
+  `[role="menuitem"]` filter runs first specifically to reduce that
+  risk.
 
 ## Revision History
 | Date | Commit | Description |
@@ -195,6 +269,8 @@ leaving the native menu.
 | 2026-10-08 | `<commit-hash>` | Fixed "Add to Folder" failing on ChatGPT after a sidebar DOM restructuring. Updated `ChatGPTAdapter` selectors: `itemSelector` from `[role="menu"] > div[role="group"]:last-child` to `div[role="menu"]`, `historySelector` from `#history` to `#app-shell-sidebar`, `rowSelector` from `li` to `div[role="listitem"]`, and the active-chat title fallback from `#history a[data-active]` to `#app-shell-sidebar a[aria-current="page"]`. Updated the injected menu item HTML to match ChatGPT's new `data-menu-row-content` row layout, preventing text wrapping inside the native menu. |
 | 2026-10-09 | `<commit-hash>` | Fixed "Add to Folder" cascade submenu being unclickable on ChatGPT narrow viewports. Narrow layout uses `#browser-sidebar-popover` instead of `#app-shell-sidebar`; added it to `historySelector` so chat-id resolution works. Added `insertCascadeMenu()` virtual method on `LeftSidebarAdapter` (default: `document.body`); `ChatGPTAdapter` overrides it to append the cascade submenu into `#browser-sidebar-popover` when present, placing it inside the same stacking context as the native menu so the popover's overlay/backdrop does not intercept pointer events. |
 | 2026-11-13 | `<commit-hash>` | Fixed four ChatGPT menu-injection regressions after ChatGPT began pre-rendering the context menu inside every chat row (`div[role="listitem"]`): (1) the injected item no longer appeared, because `document.querySelector(itemSelector)` returned the first row's hidden menu (which had no `menuitem`, so `createMenuItem` bailed out silently) — the container is now resolved from the click target via a new optional `createMenuItem(trigger?)` argument; (2) the injected item drifted upward on chats inside a project, because such rows mount extra items after our injection — a `MutationObserver` now keeps it pinned as the last native entry, ignoring our own cascade menus when comparing; (3) the folder cascade was covered by ChatGPT's native submenus — all cascade levels are now mounted inside ChatGPT's own menu container (replacing the `#browser-sidebar-popover` override) so they share the native menu's stacking context; (4) the cascade stopped opening on a previously visited row after another row's menu had been opened in between — `currentMenuContainer` is now re-resolved from the hovered item on every `mouseenter`, since re-entering an already-injected row returns early from `createMenuItem()` and never refreshes the cached container. Also made same-depth submenus mutually exclusive in `showLevelMenu()`. |
+| 2026-12-13 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on Claude after its Base UI / sidebar rewrite. Four selectors were stale: `historySelector` `div.flex.flex-col` → `[data-testid="sidebar"]`, `rowSelector` `div[data-row-key]` → `li.sb-row, li[data-row-key]` (the row wrapper changed tag from `<div>` to `<li>`, so `closest()` never matched and no chat id was ever resolved), `itemSelector` `[role="menu"] div:first-child` → `[role="menu"] div[role="group"]` (the old selector hit the `data-cds-sheet-scroll` shell, putting our item outside the native items' group), and `getRowTitle()` now prefers `span[dir="auto"]`. Added `resolveMenuContainer()` to pick the visible, populated menu (Claude portals menus to `document.body`), and made `createMenuItem()` retry via `tryInject()` every 25ms for up to 60 attempts, because the Base UI popup mounts asynchronously and was still absent at the base class's 50ms call; an `injectGeneration` token cancels superseded chains. |
+| 2026-12-13 | `<commit-hash>` | Tinted the injected "Add to Folder" item amber (`#D97706`) so it stands out among the host's 4-5 native menu entries. Implemented as a single rule in `ComponentStyles` targeting `.aichat-folder-menu-item` and its descendants, so all four platforms are covered with no adapter changes. One tone is used with no `prefers-color-scheme` branch: amber-600 clears the 3:1 graphic bar on both light (~3.2:1) and dark (~4.2–5.3:1) popovers, and a colour-scheme query would misjudge users who set each platform's own Light/Dark toggle opposite to the OS theme. |
 
 ## TODO
 - [ ] None currently.
