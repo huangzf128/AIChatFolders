@@ -310,8 +310,24 @@ export abstract class LeftSidebarAdapter {
 			adjustedX = flippedX >= padding ? flippedX : Math.max(padding, viewportWidth - menuWidth - padding);
 		}
 
-		menu.style.top = `${adjustedY}px`;
-		menu.style.left = `${adjustedX}px`;
+		this.placeCascadeMenu(menu, adjustedX, adjustedY);
+	}
+
+	/**
+	 * Applies the final viewport coordinates to a cascade level.
+	 * Default: plain fixed-position left/top, correct when the menu is mounted
+	 * directly under <body>. Adapters that mount the menu inside a transformed
+	 * ancestor (Radix popper wrapper) override this to compensate for the
+	 * coordinate space of that ancestor.
+	 * @protected
+	 * @virtual
+	 * @param {HTMLElement} menu - The cascade level container to position.
+	 * @param {number} x - Desired viewport-space left coordinate.
+	 * @param {number} y - Desired viewport-space top coordinate.
+	 */
+	protected placeCascadeMenu(menu: HTMLElement, x: number, y: number): void {
+		menu.style.left = `${x}px`;
+		menu.style.top = `${y}px`;
 	}
 
 	/**

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.8] - 2026-12-13
+
+### Fixed
+
+* Fixed ChatGPT "Add to Folder" no longer injecting after ChatGPT moved the chat-row action menu into a Radix portal (`[data-radix-popper-content-wrapper]`) rendered outside the chat row, which broke the row-scoped `querySelector(itemSelector)` lookup. `ChatGPTAdapter` now resolves the container through a new `resolveMenuContainer()` with three fallbacks — row-scoped query, the trigger's `aria-controls` target, then any visible menu in the document — and retries up to 4 times at 150ms intervals, stopping early once the trigger is disconnected so a menu that already closed never receives a late injection.
+* Fixed the folder cascade menu being rendered as one more row inside ChatGPT's native menu. Level 0 is now mounted as a sibling of the Radix popper wrapper (the parent of `[data-radix-popper-content-wrapper]`) instead of inside `div[role="menu"]`, so it shares the native menu's stacking context without joining its flex column layout; deeper levels keep nesting inside the previous level.
+* Fixed the cascade menu becoming unclickable on ChatGPT. Radix sets `pointer-events: none` on `<body>` while a modal menu is open, so `.aichat-cascade-menu` now opts back in with `pointer-events: auto`.
+
+### Changed
+
+* Brightened the injected "Add to Folder" accent from amber-600 (`#D97706`) to amber-500 (`#F59E0B`). Contrast on the dark popovers these platforms use improves to ~6–7:1 (from ~4.2–5.3:1); on a near-white popover it drops to ~2:1, so the entry is easier to spot but lighter to read there.
+* `createMenuItem()` on ChatGPT now treats a missing native `[role="menuitem"]` the same as a missing container and retries, since Radix can mount the portal before its items.
+* Added a `placeCascadeMenu()` virtual hook on `LeftSidebarAdapter` (default: plain `left`/`top` assignment, so Claude, DeepSeek and Gemini are unchanged) so an adapter mounting the cascade inside a transformed ancestor can compensate for that ancestor's coordinate space. `ChatGPTAdapter` overrides it.
+
 ## [1.3.7] - 2026-12-13
 
 ### Added

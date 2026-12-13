@@ -19,7 +19,7 @@ leaving the native menu.
   own dark/light theme and spacing instead of looking like a foreign
   element.
 - **Visually distinct from native entries**: the injected item is tinted
-  amber (`#D97706`) so users can find it among 4-5 host-provided items
+  amber-500 (`#F59E0B`) so users can find it among 4-5 host-provided items
   without reading every label. Applied by a single shared CSS rule
   (`.aichat-folder-menu-item`), no per-adapter code.
 - **Clean handoff back to the native UI**: picking a folder saves the
@@ -144,7 +144,7 @@ leaving the native menu.
   ```css
   .aichat-folder-menu-item,
   .aichat-folder-menu-item * {
-      color: #d97706 !important;
+      color: #f59e0b !important;
   }
   ```
   The universal selector is required, not incidental: each platform
@@ -159,8 +159,8 @@ leaving the native menu.
   inherits whatever background the host popover paints, so the accent
   must survive a near-white and a near-black menu. No single hue
   reaches the 4.5:1 small-text bar on both (the balanced optimum caps
-  out around 3.7:1), but amber-600 measures ~3.2:1 on white and
-  ~4.2–5.3:1 on the dark surfaces these platforms actually use. A
+  out around 3.7:1), but amber-500 measures ~2.1:1 on white and
+  ~6–7:1 on the dark surfaces these platforms actually use. A
   colour-scheme media query would be wrong anyway: each platform has
   its own Light/Dark toggle, so `prefers-color-scheme` (which tracks
   only the OS) would misjudge a user who set the site theme opposite
@@ -175,11 +175,12 @@ leaving the native menu.
 - `src/adapters/LeftSidebar.ts` — `initClickListener`,
   `resolveFallbackTargetChat` (default no-op), `showLevelMenu`,
   `insertCascadeMenu` (default appends to `document.body`),
+  `placeCascadeMenu` (default assigns viewport `left`/`top`),
   `removeCascadeMenus`, `removeSubMenus`,
   `startCloseTimer`/`clearCloseTimer`, `closeNativeMenu` (default
   Escape-based implementation).
 - `src/adapters/ChatGPTAdapter.ts` —
-  `itemSelector`, `createMenuItem`, `getChatInfo` per platform; inherits
+  `itemSelector`, `createMenuItem`, `resolveMenuContainer`, `getChatInfo` per platform; inherits
   the default `closeNativeMenu()` and `resolveFallbackTargetChat()`.
   `createMenuItem(trigger)` resolves the menu container from the clicked
   row rather than the whole document, and installs a `MutationObserver`
@@ -193,12 +194,30 @@ leaving the native menu.
   hovered item itself (`button.closest(itemSelector)`) instead of
   relying on the field assigned at injection time, which would still
   point at whichever row was injected most recently.
-  Overrides `insertCascadeMenu()` to mount every cascade level inside
-  ChatGPT's own menu container (`level-0` as a sibling of our item,
-  `level-N` inside the `level-(N-1)` menu) instead of
-  `#browser-sidebar-popover` / `document.body`. Sharing that ancestor
-  chain means the cascade shares the native menu's stacking context, so
-  ChatGPT's own submenus no longer paint over it. `historySelector`
+  Overrides `insertCascadeMenu()` to mount level 0 as a *sibling* of the
+  Radix popper wrapper — the parent of
+  `[data-radix-popper-content-wrapper]`, normally `document.body` —
+  rather than inside `div[role="menu"]`. Radix lays that container out as
+  a flex column and its wrapper carries a `transform`, so a child mounted
+  there renders as one more row of the native menu, and a
+  `position: fixed` child would be positioned against the wrapper instead
+  of the viewport. As a sibling it shares the native menu's stacking
+  context (so `z-index` still wins) without joining its layout flow.
+  `level-N` keeps nesting inside the `level-(N-1)` menu, and a
+  `cascadeHost` field records the actual host so deeper levels resolve
+  their parent in that scope. Overrides `placeCascadeMenu()` to measure
+  the mounted menu's origin and offset `left`/`top` by it, compensating
+  for the transformed coordinate space the cascade now lives in.
+  `resolveMenuContainer()` replaced the row-scoped lookup: ChatGPT now
+  portals the menu, so it tries the row first (legacy inline layout),
+  then the trigger's `aria-controls` target, then any visible
+  `div[role="menu"]` in the document, and records which one matched.
+  When nothing resolves yet, `createMenuItem()` retries up to 4 times
+  (150ms apart) instead of giving up, because Radix mounts the portal a
+  tick after the click; the chain stops as soon as the trigger is
+  disconnected, so a menu that already closed never gets a late
+  injection. A missing native `[role="menuitem"]` retries the same way,
+  since the portal can appear before its items. `historySelector`
   includes both `#app-shell-sidebar` (wide) and
   `#browser-sidebar-popover` (narrow) so chat-id resolution works in
   either layout.
@@ -259,6 +278,17 @@ leaving the native menu.
   one, the "prefer visible" filter could pick the wrong node; the
   `[role="menuitem"]` filter runs first specifically to reduce that
   risk.
+- ChatGPT's third fallback ("any visible `div[role="menu"]`") assumes
+  at most one menu is open at a time — true today, because Radix
+  dismisses the previous menu when a new trigger opens. If ChatGPT ever
+  shows two menus at once, that fallback could pick the wrong one; the
+  row and `aria-controls` lookups run first specifically to make it
+  unlikely.
+- ChatGPT's retry chain gives the Radix portal ~600ms (4 × 150ms). On a
+  slower machine the injection silently no-ops and the menu has to be
+  reopened; raising the attempt count would widen that window at the
+  cost of keeping a timer alive longer after a click that never opened a
+  menu.
 
 ## Revision History
 | Date | Commit | Description |
@@ -271,6 +301,7 @@ leaving the native menu.
 | 2026-11-13 | `<commit-hash>` | Fixed four ChatGPT menu-injection regressions after ChatGPT began pre-rendering the context menu inside every chat row (`div[role="listitem"]`): (1) the injected item no longer appeared, because `document.querySelector(itemSelector)` returned the first row's hidden menu (which had no `menuitem`, so `createMenuItem` bailed out silently) — the container is now resolved from the click target via a new optional `createMenuItem(trigger?)` argument; (2) the injected item drifted upward on chats inside a project, because such rows mount extra items after our injection — a `MutationObserver` now keeps it pinned as the last native entry, ignoring our own cascade menus when comparing; (3) the folder cascade was covered by ChatGPT's native submenus — all cascade levels are now mounted inside ChatGPT's own menu container (replacing the `#browser-sidebar-popover` override) so they share the native menu's stacking context; (4) the cascade stopped opening on a previously visited row after another row's menu had been opened in between — `currentMenuContainer` is now re-resolved from the hovered item on every `mouseenter`, since re-entering an already-injected row returns early from `createMenuItem()` and never refreshes the cached container. Also made same-depth submenus mutually exclusive in `showLevelMenu()`. |
 | 2026-12-13 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on Claude after its Base UI / sidebar rewrite. Four selectors were stale: `historySelector` `div.flex.flex-col` → `[data-testid="sidebar"]`, `rowSelector` `div[data-row-key]` → `li.sb-row, li[data-row-key]` (the row wrapper changed tag from `<div>` to `<li>`, so `closest()` never matched and no chat id was ever resolved), `itemSelector` `[role="menu"] div:first-child` → `[role="menu"] div[role="group"]` (the old selector hit the `data-cds-sheet-scroll` shell, putting our item outside the native items' group), and `getRowTitle()` now prefers `span[dir="auto"]`. Added `resolveMenuContainer()` to pick the visible, populated menu (Claude portals menus to `document.body`), and made `createMenuItem()` retry via `tryInject()` every 25ms for up to 60 attempts, because the Base UI popup mounts asynchronously and was still absent at the base class's 50ms call; an `injectGeneration` token cancels superseded chains. |
 | 2026-12-13 | `<commit-hash>` | Tinted the injected "Add to Folder" item amber (`#D97706`) so it stands out among the host's 4-5 native menu entries. Implemented as a single rule in `ComponentStyles` targeting `.aichat-folder-menu-item` and its descendants, so all four platforms are covered with no adapter changes. One tone is used with no `prefers-color-scheme` branch: amber-600 clears the 3:1 graphic bar on both light (~3.2:1) and dark (~4.2–5.3:1) popovers, and a colour-scheme query would misjudge users who set each platform's own Light/Dark toggle opposite to the OS theme. |
+| 2026-12-13 | `<commit-hash>` | Fixed ChatGPT "Add to Folder" after ChatGPT moved the chat-row action menu into a Radix portal rendered outside the chat row. Added `resolveMenuContainer()` (row-scoped query → trigger `aria-controls` → any visible menu) plus a 4 × 150ms retry that stops once the trigger is disconnected. Moved level 0 of the cascade out of `div[role="menu"]` and mounted it as a sibling of `[data-radix-popper-content-wrapper]`, because Radix's flex column plus transformed wrapper turned a nested `position: fixed` menu into one more native row; added a `placeCascadeMenu()` hook on the base class to compensate for that coordinate space. Also made `.aichat-cascade-menu` opt into `pointer-events: auto`, since Radix sets `pointer-events: none` on `<body>` while a menu is open. |
 
 ## TODO
 - [ ] None currently.

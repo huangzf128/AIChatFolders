@@ -16,6 +16,9 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	// ancestor chain (and therefore the same clipping / stacking context) as
 	// ChatGPT's own submenus.
 	private currentMenuContainer: HTMLElement | null = null;
+	// Which fallback resolved the container: row | aria-controls | global | none.
+	private lastMenuSource = 'none';
+	private cascadeHost: HTMLElement | null = null;
 	protected override historySelector = '#app-shell-sidebar, #browser-sidebar-popover';
 	protected override scrollContainerSelector = 'div[data-app-action-sidebar-scroll]';
 	protected override rowSelector = 'div[role="listitem"]';
@@ -78,20 +81,28 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 		}
 	}
 
-    protected createMenuItem(trigger?: HTMLElement): void {
+    protected createMenuItem(trigger?: HTMLElement, attempt = 0): void {
 
-		// The menu is rendered inside the clicked chat row, so resolve it from the
-		// click target. A global querySelector would hit the first of many rows.
+		// ChatGPT renders the row action menu in a Radix portal outside the chat row,
+		// so a row-scoped querySelector no longer finds it. See resolveMenuContainer.
 		const row = trigger?.closest<HTMLElement>(this.rowSelector) ?? null;
-		const menuContainer = row?.querySelector<HTMLElement>(this.itemSelector) ?? null;
+		const menuContainer = this.resolveMenuContainer(row, trigger);
+		const existing = menuContainer?.querySelector('.aichat-folder-menu-item') ?? null;
+		const originalItem = menuContainer?.querySelector('[role="menuitem"]') ?? null;
 
-		// Skip if menu not found or button already exists
-		if (!menuContainer || menuContainer.querySelector('.aichat-folder-menu-item')) return;
+		if (existing) return;
+
+		if (!menuContainer || !originalItem) {
+			// Radix mounts the portal (and its items) a tick after the trigger click,
+			// so a miss on the first pass is normal. Retry briefly, but stop once the
+			// row is gone so a menu that already closed never gets a late injection.
+			if (attempt < 4 && trigger?.isConnected) {
+				window.setTimeout(() => this.createMenuItem(trigger, attempt + 1), 150);
+			}
+			return;
+		}
 
         // Find an existing menu item to clone its classes for consistent styling
-        const originalItem = menuContainer.querySelector('[role="menuitem"]');
-        if (!originalItem) return;
-
         const button = document.createElement('div');
         // Copy original classes to inherit ChatGPT's dark/light mode styles
         button.className = originalItem.className + ' aichat-folder-menu-item';
@@ -161,31 +172,85 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	protected override insertCascadeMenu(menu: HTMLElement): void {
 		const level = parseInt(menu.className.match(/level-(\d+)/)?.[1] || '0');
 
-		// Every level stays inside ChatGPT's own menu container so that all of
-		// them share the exact same ancestor chain (and stacking context) as
-		// ChatGPT's native submenus. Mounting deeper levels on #browser-sidebar-popover
-		// puts them back under the clipped/contained sidebar, which is why they
-		// used to be covered by the native menu.
-		if (this.currentMenuContainer?.isConnected) {
-			if (level === 0) {
-				this.currentMenuContainer.appendChild(menu);
-				return;
-			}
-			const parentLevel = this.currentMenuContainer.querySelector<HTMLElement>(
-				`.aichat-cascade-menu.level-${level - 1}`
+		// Level 0 must NOT be appended inside div[role="menu"]: Radix lays that
+		// container out as a flex column and its popper wrapper is transformed, so
+		// a fixed child is rendered as yet another row of ChatGPT's own menu.
+		// Mount it beside the popper instead: same stacking context, no menu flow.
+		if (level === 0) {
+			const wrapper = this.currentMenuContainer?.closest<HTMLElement>(
+				'[data-radix-popper-content-wrapper]'
 			);
-			if (parentLevel) {
-				parentLevel.appendChild(menu);
-				return;
-			}
+			this.cascadeHost = wrapper?.parentElement ?? document.body;
+			this.cascadeHost.appendChild(menu);
+			return;
 		}
 
-		const popover = document.querySelector('#browser-sidebar-popover');
-		if (popover) {
-			popover.appendChild(menu);
-		} else {
-			document.body.appendChild(menu);
+		const parentLevel = this.cascadeHost?.querySelector<HTMLElement>(
+			`.aichat-cascade-menu.level-${level - 1}`
+		) ?? null;
+		if (parentLevel) {
+			parentLevel.appendChild(menu);
+			return;
 		}
+
+		(this.cascadeHost ?? document.body).appendChild(menu);
+	}
+
+	/**
+	 * Resolves the native menu container that hosts our injected entry.
+	 * Order: row-scoped (legacy inline layout) -> aria-controls of the trigger
+	 * -> any visible menu anywhere in the document (Radix portal). Returns null
+	 * when nothing is mounted yet, so the caller can retry.
+	 * @protected
+	 * @param {HTMLElement | null} row - The chat row owning the trigger.
+	 * @param {HTMLElement} [trigger] - The clicked menu trigger button.
+	 * @returns {HTMLElement | null} The container, or null when not mounted.
+	 */
+	private resolveMenuContainer(row: HTMLElement | null, trigger?: HTMLElement): HTMLElement | null {
+		const isUsable = (el: HTMLElement | null): el is HTMLElement =>
+			!!el && el.isConnected && el.getClientRects().length > 0;
+
+		const inlineMenu = row?.querySelector<HTMLElement>(this.itemSelector) ?? null;
+		if (isUsable(inlineMenu)) {
+			this.lastMenuSource = 'row';
+			return inlineMenu;
+		}
+
+		const controlsId = trigger?.getAttribute('aria-controls') ?? null;
+		const controlledMenu = controlsId ? document.getElementById(controlsId) : null;
+		if (isUsable(controlledMenu)) {
+			this.lastMenuSource = 'aria-controls';
+			return controlledMenu;
+		}
+
+		const globalMenus = Array.from(document.querySelectorAll<HTMLElement>(this.itemSelector));
+		const globalMenu = globalMenus.find((el) => isUsable(el)) ?? null;
+		if (globalMenu) {
+			this.lastMenuSource = 'global';
+			return globalMenu;
+		}
+
+		this.lastMenuSource = 'none';
+		return null;
+	}
+
+	/**
+	 * ChatGPT's menu lives in a Radix popper whose wrapper is translated, so
+	 * "position: fixed" resolves against that wrapper instead of the viewport.
+	 * Measure where the cascade lands at (0, 0) and offset the requested
+	 * viewport coordinates by that measured origin.
+	 * @protected
+	 * @override
+	 * @param {HTMLElement} menu - The cascade level container to position.
+	 * @param {number} x - Desired viewport-space left coordinate.
+	 * @param {number} y - Desired viewport-space top coordinate.
+	 */
+	protected override placeCascadeMenu(menu: HTMLElement, x: number, y: number): void {
+		menu.style.left = '0px';
+		menu.style.top = '0px';
+		const origin = menu.getBoundingClientRect();
+		menu.style.left = `${Math.round(x - origin.left)}px`;
+		menu.style.top = `${Math.round(y - origin.top)}px`;
 	}
 
     getChatInfo() {

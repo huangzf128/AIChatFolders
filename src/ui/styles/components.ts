@@ -121,7 +121,7 @@ export const ComponentStyles = `
 	   the platform's popover background, so the amber has to survive both a
 	   near-white and a near-black menu. No single tone reaches the 4.5:1
 	   small-text bar on both (the maths caps the balanced optimum at ~3.7:1),
-	   but amber-600 sits at ~3.2:1 on white and ~4.2-5.3:1 on the dark
+	   but amber-500 sits at ~2.1:1 on white and ~6-7:1 on the dark
 	   surfaces these platforms actually use, which reads fine in practice.
 
 	   The universal selector matters — each platform nests the icon and label
@@ -130,7 +130,7 @@ export const ComponentStyles = `
 	   it also reaches the SVGs, whose stroke/fill are currentColor. */
 	.aichat-folder-menu-item,
 	.aichat-folder-menu-item * {
-		color: #d97706 !important;
+		color: #f59e0b !important;
 	}
 
 `;

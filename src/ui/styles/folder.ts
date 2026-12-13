@@ -234,6 +234,7 @@ export const FolderStyles = `
 	}
 
 	.aichat-cascade-menu {
+		pointer-events: auto; /* Radix sets pointer-events:none on <body>; opt back in */
 		position: fixed; /* Use fixed to completely eliminate parent positioning interference */
 		background: #2f2f2f;
 		border: 1px solid rgba(255, 255, 255, 0.12);
