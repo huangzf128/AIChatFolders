@@ -7,6 +7,49 @@
 import type { NativeChangeType } from '../models/Folder';
 
 /**
+ * Diagnostic log switch for the menu-injection pipeline.
+ * Default: OFF, so a normal browsing session stays quiet. Turn it on at runtime
+ * with `localStorage.setItem('aichatfolders:debug', '1')` in the page console,
+ * then reload; `'0'` (or removing the key) turns it back off.
+ */
+export const DEBUG_LOG: boolean = (() => {
+	try {
+		return localStorage.getItem('aichatfolders:debug') === '1';
+	} catch {
+		return false;
+	}
+})();
+
+export function logDebug(tag: string, ...args: unknown[]): void {
+	if (!DEBUG_LOG) return;
+	console.log(`[AIChatFolders:${tag}]`, ...args);
+}
+
+/**
+ * Compact single-line description of a DOM node: tag#id.class[attrs].
+ * Class list is truncated to the first 6 entries to keep Angular Material
+ * class strings readable.
+ */
+export function describeEl(el: Element | null): string {
+	if (!el) return 'null';
+	const tag = el.tagName.toLowerCase();
+	const id = el.id ? `#${el.id}` : '';
+	const classes = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean);
+	const classStr = classes.length
+		? '.' + classes.slice(0, 6).join('.') + (classes.length > 6 ? `(+${classes.length - 6})` : '')
+		: '';
+	const attrs = ['role', 'aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-label', 'data-test-id', 'data-testid']
+		.map(name => {
+			const value = el.getAttribute(name);
+			if (!value) return '';
+			return `${name}="${value.length > 40 ? value.slice(0, 40) + '…' : value}"`;
+		})
+		.filter(Boolean)
+		.join(' ');
+	return `${tag}${id}${classStr}${attrs ? ' ' + attrs : ''}`;
+}
+
+/**
  * Abstract adapter that bridges the application core with specific AI platform UIs (e.g., Gemini, ChatGPT).
  * Subclasses must implement site-specific selectors, ingestion hooks, and routing handlers.
  */
@@ -109,19 +152,30 @@ export abstract class LeftSidebarAdapter {
 				return;
 			}
 
+			const menuTrigger = target.closest('button, [role="button"], [aria-haspopup], gem-icon-button');
+			logDebug(this.platformId, 'click', describeEl(target), menuTrigger ? `trigger=${describeEl(menuTrigger)}` : 'trigger=none');
+
 			let chatId = '';
 			// get chat info
 			const historyContainer = target.closest(this.historySelector);	// chat container
 			if (historyContainer) {
 				const chatRow = target.closest(this.rowSelector) as HTMLElement | null;
+				logDebug(this.platformId, 'history matched', describeEl(historyContainer), 'row:', describeEl(chatRow));
 				if (chatRow) {
 					chatId = this.extractChatIdFromRow(chatRow);
 					if (chatId) {
 						const linkEl = (chatRow.matches(this.linkSelector) ? chatRow : chatRow.querySelector(this.linkSelector)) as HTMLElement | null;
 						const title = this.getRowTitle(linkEl);
 						this.currentTargetChat = { id: chatId, title };
+						logDebug(this.platformId, 'resolved target chat', this.currentTargetChat);
 					}
 				}
+			} else if (menuTrigger) {
+				logDebug(this.platformId, `historySelector "${this.historySelector}" did NOT match the click path`, {
+					rowSelector: this.rowSelector,
+					rowsInDocument: document.querySelectorAll(this.rowSelector).length,
+					linksInDocument: document.querySelectorAll(this.linkSelector).length,
+				});
 			}
 
 			// Primary lookup above only knows about the regular sidebar shape. Some
@@ -142,9 +196,11 @@ export abstract class LeftSidebarAdapter {
 			// stale target and skip injecting the folder menu item into unrelated menus.
 			if (!chatId) {
 				this.currentTargetChat = null;
+				if (menuTrigger) logDebug(this.platformId, 'no chatId resolved -> menu injection skipped');
 				return;
 			}
 			// Defer execution slightly to allow the SPA to render the context menu DOM into the document
+			logDebug(this.platformId, 'scheduling menu injection in 50ms for chat', chatId);
 			setTimeout(() => {
 				this.createMenuItem(target);
 			}, 50);
@@ -232,6 +288,7 @@ export abstract class LeftSidebarAdapter {
 		else this.removeSubMenus(level - 1);
 
 		const pureFolders = (folders || []).filter(f => !f.isChat);
+		logDebug(this.platformId, `showLevelMenu level=${level} folderCount=${pureFolders.length}`, anchor);
 		if (pureFolders.length === 0 && level > 0) return;
 
 		const menu = document.createElement('div');

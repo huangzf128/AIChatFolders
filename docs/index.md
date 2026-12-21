@@ -24,3 +24,18 @@ A browser extension that brings a folder system to ChatGPT, Gemini, Claude, and 
 ### Changelog
 
 - [CHANGELOG](CHANGELOG.md)
+
+### Troubleshooting
+
+Diagnostic logging is **off by default** — the shipped extension writes nothing
+to the console. To turn it on when investigating a problem, open the platform
+page's DevTools console and run:
+
+```js
+localStorage.setItem('aichatfolders:debug', '1');
+location.reload();
+```
+
+Turn it back off with `localStorage.setItem('aichatfolders:debug', '0')`.
+This single key controls both the isolated-world adapter logger and the
+MAIN-world bridge logger, since the bridge reads the page's own `localStorage`.

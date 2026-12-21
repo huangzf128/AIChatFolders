@@ -67,9 +67,12 @@
 - Deleting a conversation directly through a platform's own UI (ChatGPT,
   Claude, Gemini, or DeepSeek) is detected automatically and mirrored onto
   the corresponding entry in local folders — no manual cleanup required.
-- Detection works by intercepting each platform's own delete network
+- Renaming a conversation through the platform's own UI is detected the
+  same way and updates the stored title on every copy of that chat,
+  including copies saved into more than one folder.
+- Detection works by intercepting each platform's own mutation network
   request from a MAIN-world bridge script, since none of these platforms
-  expose deletion as a DOM event.
+  expose deletion or rename as a DOM event.
 - Can be turned off from the settings page (`syncNativeChanges`), since it
   performs an automatic, destructive local action based on network-request
   pattern-matching.
@@ -118,7 +121,7 @@ The project follows the **Adapter Pattern** to ensure cross-platform reusability
 | Platform  | User ID Strategy                                                                 | Navigation Strategy                                                                             | Menu Injection Selector                                          |
 |-----------|----------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
 | ChatGPT   | Parse `session.account.id` from the `#client-bootstrap` script.                  | Click `a[href*="/c/"]` natively; fallback to History API.                                      | `div[role="menu"]`                                                |
-| Gemini    | Extract from `<meta name="og-profile-acct">` or the `WIZ_global_data` script.    | Scroll load the history list and click the matching link; fallback to full page reload.         | `div.mat-mdc-menu-content`                                       |
+| Gemini    | Extract from `<meta name="og-profile-acct">` or the `WIZ_global_data` script.    | Scroll load the history list and click the matching link; fallback to full page reload.         | `div[role="menu"]`                                               |
 | Claude    | Read localStorage keys (`__qk_hint_account_uuid`) or via a MAIN-world bridge.    | Click `a[href*="/chat/"]` natively; fallback to History API.                                   | `[role="menu"] div[role="group"]`                               |
 | DeepSeek  | Read `localStorage.userToken` and call `/api/v0/users/current`.                  | Click `a[href*="/a/chat/s/"]` natively; fallback to History API.                               | `.ds-floating-position-wrapper .ds-dropdown-menu`               |
 
@@ -128,8 +131,8 @@ The project follows the **Adapter Pattern** to ensure cross-platform reusability
 > MAIN-world bridge script per platform — `claude-main-bridge.js`,
 > `gemini-main-bridge.js`, `chatgpt-main-bridge.js`, and
 > `deepseek-main-bridge.js` — that reads account info (Claude) and/or
-> intercepts native deletion requests (all four), then relays results
-> back to the isolated world via `CustomEvent`.
+> intercepts native mutation requests (delete and rename, all four), then
+> relays results back to the isolated world via `CustomEvent`.
 
 
 ### 4.4 Security & Privacy
@@ -144,9 +147,10 @@ The project follows the **Adapter Pattern** to ensure cross-platform reusability
 
 - **Login detection**: The extension only activates after confirming the 
   user is logged in, preventing interference with unauthenticated pages.
-- **Chat deletion sync**: Deleting a conversation directly on ChatGPT,
+- **Chat change sync**: Deleting a conversation directly on ChatGPT,
   Claude, Gemini, or DeepSeek automatically removes its reference from
-  local folders (see Native Chat Sync, §2.7). This can be disabled from
+  local folders, and renaming one updates the stored title (see Native
+  Chat Sync, §2.7). This can be disabled from
   settings; when disabled, an orphaned entry simply fails gracefully on
   click, and can be removed manually via the delete button. Note: on
   ChatGPT this sync currently lags a few seconds behind the visible

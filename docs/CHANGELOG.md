@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.9] - 2026-12-21
+
+### Fixed
+
+* Fixed Gemini "Add to Folder" no longer injecting after Gemini replaced its Angular Material sidebar and menu with a React implementation. The old `gem-nav-list-item` / `div.mat-mdc-menu-content` shapes are gone, so `GeminiAdapter` was re-keyed to the surviving `data-test-id` hooks: `historySelector` `nav:has(> div[data-test-id="conversation"])`, `rowSelector` `div[data-test-id="conversation"]`, `itemSelector` `[role="menu"]` (the only ARIA role that survived the rewrite), and `getRowTitle()` now prefers `[data-test-id="conversation-title"]`. `resolveFallbackTargetChat()` is overridden so the chat id can still be recovered when the click did not originate from the standard sidebar row, and `resolveMenuContainer()` filters to the menu that is actually visible and populated — Gemini keeps the previous menu mounted while a new one opens, so a plain `querySelector` could inject into the stale one.
+* Fixed the injected Gemini menu item sitting visually to the right of the native entries. `createMenuItem()` now clones a real native menu row (classes, icon column, label wrapper, `role`/`aria` attributes) and only swaps the text and icon, so the item inherits the native row's padding, icon width and line height instead of relying on hand-written inline styles.
+* Fixed Gemini's native menu not closing after a folder was picked, now that the menu is a React layer with no backdrop. `closeNativeMenu()` falls back from the legacy `.cdk-overlay-backdrop` click to dispatching a real `pointerdown` / `mousedown` / `mouseup` sequence on `document.body` (which is what the React layer's outside-interaction check listens for), with `Escape` as a safety net.
+* Fixed Gemini native chat sync (delete **and** rename) after Gemini moved conversation mutations from `batchexecute` to a GraphQL endpoint (`/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery`). Both operations are now identified the same way — by the request body's `querySignature` — and confirmed by the response (`data.updateConversation.clientConversation` for rename, `data.deleteConversation._isPresent` for delete) before the local tree is touched.
+
+### Changed
+
+* Diagnostic logging now defaults to **off**, since the extension ships to the Chrome Web Store and the console is not something ordinary users read. Both switches (the shared adapter logger and the MAIN-world bridge logger) are gated behind a single key: run `localStorage.setItem('aichatfolders:debug', '1')` in the page console and reload to turn logging on; set it to `'0'` or delete the key to turn it back off.
+* Removed the dead `batchexecute` interception path from `gemini-main-bridge.ts` (the `qWymEb` / `MUAZcd` RPC ids and their `f.req` parsers), along with the DOM-dump debugging helpers that were added while diagnosing the Gemini rewrite. The remaining selectors keep a one-line node description plus a selector health check, which is enough to tell that a platform's DOM changed again without dumping whole subtrees on every click.
+
 ## [1.3.8] - 2026-12-13
 
 ### Fixed

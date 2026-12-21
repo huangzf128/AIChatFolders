@@ -72,7 +72,7 @@ Adds an eye-icon toggle in the right panel footer that hides/shows native sideba
 | 2026-07-28 | `<commit-hash>` | Initial implementation: hide categorized chats from the native sidebar, across all four platforms (Gemini, ChatGPT, Claude, DeepSeek). Row-lookup logic consolidated into `LeftSidebarAdapter`.  |
 | 2026-07-28 | `<commit-hash>` | Fixed native rows not being restored after deleting a saved chat/folder while hide mode was active. `savedChatIds` was only refreshed inside `refresh()`, so the mutation-observer-triggered full scan (`applyHideToAllRows`) re-hid the row using stale data right after `showRowById` un-hid it. |
 | 2026-09-10 | `bfa7d87` | Moved the eye-icon toggle from the panel header into the footer, alongside the new "Fold AI replies" button (see `docs/features/CollapseAnswers.md`), establishing the footer as the panel's dedicated action-button area. No behavioral change — same toggle, same `AccountSettings.hideChat` state, just relocated. |
+| 2026-12-21 | `<commit-hash>` | No code change in this feature. Gemini's `historySelector` / `rowSelector` / `linkSelector` were re-keyed (`nav:has(> div[data-test-id="conversation"])`, `div[data-test-id="conversation"]`, `a[href*="/app/"]`) after Gemini replaced its Angular history list with a React implementation; hide mode follows automatically because row lookup is shared in `LeftSidebarAdapter` and only reads those three selectors. |
 
 ## TODO
 - [ ] None currently.
-

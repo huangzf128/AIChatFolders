@@ -3,6 +3,7 @@
  * Handles the application lifecycle, UI mounting, and adapter binding.
  */
 import type { LeftSidebarAdapter } from './adapters/LeftSidebar';
+import { logDebug } from './adapters/LeftSidebar';
 import { RightSidebar } from './ui/RightSidebar';
 import { FolderManager } from './models/FolderManager';
 import { GeminiAdapter } from './adapters/GeminiAdapter';
@@ -23,14 +24,14 @@ async function initializeApp() {
 	// Check whether the plugin is enabled for this target platform
 	const domainSettings = await FolderManager.getDomainSettings(adapter.platformId);
 	if (!domainSettings.enabled) {
-		console.log(`[AIChatFolders] Extension disabled for platform: ${adapter.platformId}`);
+		logDebug('lifecycle', `extension disabled for platform: ${adapter.platformId}`);
 		return;
 	}
 
 	// Check user login status and get User ID
 	const userId = await adapter.getAccountKey();
 	if (!userId) {
-		console.log('AIChatFolders: User is not logged in. Skipping plugin initialization.');
+		logDebug('lifecycle', 'user is not logged in; skipping initialization');
 		return;
 	}
 
@@ -40,7 +41,7 @@ async function initializeApp() {
     // Initialize UI
     const sidebar = new RightSidebar(adapter); 
 
-    console.log('AIChatFolders: App initialized.');
+    logDebug('lifecycle', 'app initialized');
 }
 
 /**

@@ -82,8 +82,8 @@ leaving the native menu.
     target's *ancestors*, and `body` is a descendant of `document`, so
     dispatching on `document` would never reach a listener bound to
     `document.body`.
-  - **Gemini override**: Gemini's menu is an Angular Material / CDK
-    Overlay, injected into a shared `div.cdk-overlay-container`.
+  - **Gemini override**: Gemini's menu used to be an Angular Material /
+    CDK Overlay, injected into a shared `div.cdk-overlay-container`.
     Unlike the Radix pattern, CDK dismisses the overlay via a real,
     physical `.cdk-overlay-backdrop` element that sits on top of the
     page and must literally *be* the click's target (via the
@@ -96,6 +96,13 @@ leaving the native menu.
     resetting `MatMenuTrigger`'s internal open state) — all things a
     manual `cdk-overlay-container.innerHTML = ''` would skip, silently
     corrupting Angular's internal state for that menu instance.
+    Since the 2026-12 React rewrite the menu is a `div[role="menu"]`
+    inside a layer host at the end of `<body>`, with **no backdrop at
+    all** — so the override keeps the backdrop branch for the legacy
+    layout and otherwise dispatches a real `pointerdown` / `mousedown` /
+    `mouseup` sequence on `document.body`, which is what the React
+    layer's outside-interaction check listens for. `Escape` is
+    dispatched as well as a safety net.
 
 ### Per-platform fallback
 - **ClaudeAdapter**: Claude's "Show more" expanded history view
@@ -245,9 +252,53 @@ leaving the native menu.
     `injectGeneration` token is bumped on each click so a newer click
     supersedes an in-flight chain and can never inject into the wrong
     menu.
-- `src/adapters/GeminiAdapter.ts` — same as ChatGPT/DeepSeek, plus a
-  `closeNativeMenu()` override that clicks `.cdk-overlay-backdrop`
-  directly.
+- `src/adapters/GeminiAdapter.ts` — same base contract, with a handful
+  of overrides that exist because of Gemini's 2026-12 React rewrite:
+  - **Selectors re-keyed.** `itemSelector` = `[role="menu"]` (the only
+    hook that survived — `div.mat-mdc-menu-content` and
+    `div.cdk-overlay-container` are both gone), `historySelector` =
+    `nav:has(> div[data-test-id="conversation"])`, `rowSelector` =
+    `div[data-test-id="conversation"]`, `linkSelector` =
+    `a[href*="/app/"]`, and `getRowTitle()` prefers
+    `[data-test-id="conversation-title"]` inside the anchor over the
+    anchor's whole text.
+  - **`resolveFallbackTargetChat()` override.** The old `closest(rowSelector)`
+    path still works for the normal sidebar shape, but the hook covers
+    clicks that did not originate inside it. It is deliberately guarded
+    to the row's action-menu trigger only
+    (`[aria-haspopup="menu"], [data-test-id="actions-menu-button"]`),
+    because the base class calls this for *every* unresolved click
+    and guessing a "row" from an arbitrary target would be wrong.
+    Resolution then walks up from the trigger to the nearest ancestor
+    holding exactly one chat link (`findRowBySingleLink()`, max 12
+    levels, aborting if an ancestor holds two or more links — that means
+    it walked past the row into the list), so it does not depend on any
+    exact tag or class the rewrite might change next. The title comes
+    from the row's own link, falling back to the trigger's `aria-label`
+    (Gemini puts the chat title there, inside 「…」).
+  - **`resolveMenuContainer()`.** Gemini keeps the previous menu mounted
+    while a new one opens, so a plain `querySelector` can return a
+    stale/hidden menu. The override filters to menus with a non-zero
+    width or an `offsetParent`, then prefers the one whose `aria-label`
+    contains the title cached on click, and falls back to the last
+    visible candidate. When nothing resolves at the base class's 50ms
+    call, it retries once at ~350ms before reporting a stale selector —
+    which distinguishes "Gemini changed the DOM" from "the menu mounted
+    late".
+  - **`buildMenuButton()` instead of inline styling.** The first version
+    hand-wrote `padding: 10px 16px`, and the label ended up shifted
+    right of the native entries. The React menu's padding, icon-column
+    width and row height live in generated style classes, so hand-written
+    values cannot match. The item now adopts a native row's own
+    `className`/`role`, clones its shallow children as the icon and label
+    slots (reserving an exactly-matching-width `<span>` when the native
+    icon is an inline `<svg>`, which cannot hold an emoji), and only
+    replaces the text and glyph. Colour still comes from the shared
+    `.aichat-folder-menu-item` rule.
+  - **`closeNativeMenu()` override.** Clicks `.cdk-overlay-backdrop`
+    when present (legacy layout), otherwise dispatches a real
+    `pointerdown` / `mousedown` / `mouseup` sequence on `document.body`
+    for the backdrop-less React layer, plus `Escape` as a safety net.
 
 ## Known Limitations
 - `closeNativeMenu()`'s default (Escape-based) path assumes the native
@@ -257,10 +308,16 @@ leaving the native menu.
   same as any other platform whose native menu turns out to need its
   own override, this would need a dedicated `closeNativeMenu()` override,
   the way Gemini has one.
-- If Gemini ever migrates its menu off CDK Overlay (e.g. onto the
-  native HTML Popover API), the `.cdk-overlay-backdrop` selector would
-  stop matching and `closeNativeMenu()` would silently fall through to
-  the base Escape behavior, which may or may not close it.
+- Gemini's `closeNativeMenu()` handles two layouts: the legacy
+  `.cdk-overlay-backdrop` click and the current backdrop-less React
+  layer. If Gemini moves the menu onto a third mechanism (e.g. the
+  native HTML Popover API), neither branch may dismiss it, and the
+  method would silently fall through to the base `Escape` behavior,
+  which may or may not work. Its `resolveMenuContainer()` also assumes
+  that a visible `[role="menu"]` belongs to the chat cached on click —
+  it disambiguates by `aria-label`, so a future Gemini release that
+  stops labelling the menu would make it pick the last visible menu
+  instead.
 - Claude's `resolveFallbackTargetChat()` is keyed to the current
   `div.dframe-content-inner table[data-cds="Table"]` markup of the expanded
   "Show more" view. If Claude changes that view's structure again, the
@@ -302,6 +359,7 @@ leaving the native menu.
 | 2026-12-13 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on Claude after its Base UI / sidebar rewrite. Four selectors were stale: `historySelector` `div.flex.flex-col` → `[data-testid="sidebar"]`, `rowSelector` `div[data-row-key]` → `li.sb-row, li[data-row-key]` (the row wrapper changed tag from `<div>` to `<li>`, so `closest()` never matched and no chat id was ever resolved), `itemSelector` `[role="menu"] div:first-child` → `[role="menu"] div[role="group"]` (the old selector hit the `data-cds-sheet-scroll` shell, putting our item outside the native items' group), and `getRowTitle()` now prefers `span[dir="auto"]`. Added `resolveMenuContainer()` to pick the visible, populated menu (Claude portals menus to `document.body`), and made `createMenuItem()` retry via `tryInject()` every 25ms for up to 60 attempts, because the Base UI popup mounts asynchronously and was still absent at the base class's 50ms call; an `injectGeneration` token cancels superseded chains. |
 | 2026-12-13 | `<commit-hash>` | Tinted the injected "Add to Folder" item amber (`#D97706`) so it stands out among the host's 4-5 native menu entries. Implemented as a single rule in `ComponentStyles` targeting `.aichat-folder-menu-item` and its descendants, so all four platforms are covered with no adapter changes. One tone is used with no `prefers-color-scheme` branch: amber-600 clears the 3:1 graphic bar on both light (~3.2:1) and dark (~4.2–5.3:1) popovers, and a colour-scheme query would misjudge users who set each platform's own Light/Dark toggle opposite to the OS theme. |
 | 2026-12-13 | `<commit-hash>` | Fixed ChatGPT "Add to Folder" after ChatGPT moved the chat-row action menu into a Radix portal rendered outside the chat row. Added `resolveMenuContainer()` (row-scoped query → trigger `aria-controls` → any visible menu) plus a 4 × 150ms retry that stops once the trigger is disconnected. Moved level 0 of the cascade out of `div[role="menu"]` and mounted it as a sibling of `[data-radix-popper-content-wrapper]`, because Radix's flex column plus transformed wrapper turned a nested `position: fixed` menu into one more native row; added a `placeCascadeMenu()` hook on the base class to compensate for that coordinate space. Also made `.aichat-cascade-menu` opt into `pointer-events: auto`, since Radix sets `pointer-events: none` on `<body>` while a menu is open. |
+| 2026-12-21 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on Gemini after Gemini replaced its Angular Material sidebar and menu with a React implementation. Re-keyed every selector onto the surviving `data-test-id` / `role` hooks (`itemSelector` `div.mat-mdc-menu-content` → `[role="menu"]`, `historySelector` `gem-nav-list-item` → `nav:has(> div[data-test-id="conversation"])`, `rowSelector` → `div[data-test-id="conversation"]`, title from `[data-test-id="conversation-title"]`). Added `resolveFallbackTargetChat()` — guarded to the row's action-menu trigger, resolving the row as the nearest ancestor holding exactly one chat link — because the rewritten row is no longer matched by `closest(rowSelector)` from every click path. Added `resolveMenuContainer()` to pick the visible, aria-label-matching menu (Gemini keeps the previous menu mounted while a new one opens) with a single ~350ms retry, and replaced hand-written inline padding with `buildMenuButton()`, which adopts a native row's classes and clones its icon/label slots so the entry aligns with the native ones instead of sitting to their right. `closeNativeMenu()` now falls back to a real pointer/mouse sequence on `document.body` for the backdrop-less React menu. |
 
 ## TODO
 - [ ] None currently.
