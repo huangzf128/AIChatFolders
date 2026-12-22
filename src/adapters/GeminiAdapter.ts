@@ -235,6 +235,8 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			'[role="listbox"]',
 			'[class*="menu"]',
 		], describeEl, 5);
+
+		this.logLastOpenMenu();
 	}
 
 	/**

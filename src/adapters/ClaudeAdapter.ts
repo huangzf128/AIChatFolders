@@ -184,6 +184,10 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 			logDebug(this.platformId, 'menu item already present ->', describeEl(menuContainer));
 			return;
 		}
+		// Outline the resolved container before injecting: this is the one place
+		// the real menu shape is observable, so a later redesign shows up as a
+		// readable tree instead of a silent no-op.
+		this.logDomTree('menu', menuContainer, 3);
 		logDebug(this.platformId, 'injecting into', describeEl(menuContainer), 'cachedChat:', this.currentTargetChat);
 		this.injectMenuButton(menuContainer);
 	}
@@ -205,6 +209,10 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 			'[role="presentation"]',
 			'[class*="menu"]',
 		], describeEl, 5);
+
+		// If a menu did mount but the structural lookup missed it, print its actual
+		// shape so the container path can be corrected from the log alone.
+		this.logLastOpenMenu();
 	}
 
 	private injectMenuButton(menuContainer: HTMLElement): void {

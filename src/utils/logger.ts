@@ -16,7 +16,7 @@
  */
 
 /** Master switch for all diagnostic output. Set to `true` and rebuild to debug. */
-export const ISDEBUG = false;
+export const ISDEBUG = true;
 
 const LOG_PREFIX = '[AIChatFolders';
 
@@ -63,4 +63,64 @@ export function describeEl(el: Element | null): string {
 		.filter(Boolean)
 		.join(' ');
 	return `${tag}${id}${classStr}${attrs ? ' ' + attrs : ''}`;
+}
+
+/** Attribute values are clipped to this length inside tree dumps. */
+const ATTR_CLIP = 48;
+
+/**
+ * Like `describeEl`, but keeps every attribute except `style`, so a renamed
+ * `data-*` key (the usual symptom of a site redesign) is visible in the log
+ * instead of being filtered out by the curated attribute list above.
+ */
+export function describeNode(el: Element | null): string {
+	if (!el) return 'null';
+	const tag = el.tagName.toLowerCase();
+	const id = el.id ? `#${el.id}` : '';
+	const classes = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean);
+	const classStr = classes.length
+		? '.' + classes.slice(0, 4).join('.') + (classes.length > 4 ? `(+${classes.length - 4})` : '')
+		: '';
+	const attrs = Array.from(el.attributes)
+		.filter(a => a.name !== 'class' && a.name !== 'id' && a.name !== 'style')
+		.map(a => `${a.name}="${a.value.length > ATTR_CLIP ? a.value.slice(0, ATTR_CLIP) + '…' : a.value}"`)
+		.join(' ');
+	return `${tag}${id}${classStr}${attrs ? ' ' + attrs : ''}`;
+}
+
+/**
+ * Indented outline of `root` and its descendants, one string per node.
+ * Leaf nodes carry a short text snippet so menu items are identifiable by
+ * their label rather than by class names alone.
+ */
+export function dumpDomTree(root: Element, maxDepth = 4, maxChildren = 12): string[] {
+	const lines: string[] = [];
+	const walk = (el: Element, depth: number): void => {
+		const kids = Array.from(el.children);
+		let text = '';
+		if (kids.length === 0) {
+			const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+			if (t) text = ` "${t.length > 40 ? t.slice(0, 40) + '…' : t}"`;
+		}
+		const more = kids.length > maxChildren ? ` (+${kids.length - maxChildren} more children)` : '';
+		lines.push(`${'  '.repeat(depth)}${describeNode(el)}${text}${more}`);
+		if (depth >= maxDepth) return;
+		kids.slice(0, maxChildren).forEach(k => walk(k, depth + 1));
+	};
+	walk(root, 0);
+	return lines;
+}
+
+/**
+ * The element itself plus its ancestors, deepest first, each annotated with
+ * its child count. `children=N` is the useful bit: the correct row wrapper is
+ * the shallowest ancestor that owns both the chat link and the menu trigger.
+ */
+export function describeAncestors(el: Element | null, maxDepth = 10): string[] {
+	const lines: string[] = [];
+	let cur: Element | null = el;
+	for (let i = 0; cur && i <= maxDepth; i++, cur = cur.parentElement) {
+		lines.push(`  up${i} ${describeNode(cur)} children=${cur.children.length}`);
+	}
+	return lines;
 }

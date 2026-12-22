@@ -255,6 +255,8 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 			'[data-radix-popper-content-wrapper]',
 			'[class*="menu"]',
 		], describeEl, 5);
+
+		this.logLastOpenMenu();
 	}
 
 	/**

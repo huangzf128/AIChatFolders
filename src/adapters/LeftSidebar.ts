@@ -5,7 +5,7 @@
  */
 
 import type { NativeChangeType } from '../models/Folder';
-import { logDebug, describeEl } from '../utils/logger';
+import { isDebug, logDebug, describeEl, describeNode, describeAncestors, dumpDomTree } from '../utils/logger';
 
 /**
  * Abstract adapter that bridges the application core with specific AI platform UIs (e.g., Gemini, ChatGPT).
@@ -89,34 +89,107 @@ export abstract class LeftSidebarAdapter {
 	// shows up in the console instead of being discovered click-by-click later.
 
 	/**
-	 * One-line sanity check for every selector this adapter depends on.
-	 * Counts are evaluated against the current document, so a 0 means the
-	 * related feature is silently dead. Call once from `init()`.
-	 * Note: the menu selector legitimately counts 0 while no native menu is
-	 * open — it is listed to confirm the selector still parses and matches.
+	 * One-line-per-selector sanity check for every selector this adapter depends on.
+	 * Counts are evaluated against the current document, so a `DEAD` marker means the
+	 * related feature is silently broken right now (typically a site redesign).
+	 * Call once from `init()`.
+	 * One selector per line on purpose: DevTools truncates a long object with `…`,
+	 * which used to hide the collapse counters behind the sidebar ones.
+	 * Note: the menu selector legitimately counts 0 while no native menu is open.
 	 * @protected
 	 */
 	protected logSelectorHealth(): void {
-		logDebug(this.platformId, 'selector health', {
-			historySelector: this.historySelector,
-			historyContainers: document.querySelectorAll(this.historySelector).length,
-			rowSelector: this.rowSelector,
-			rows: document.querySelectorAll(this.rowSelector).length,
-			linkSelector: this.linkSelector,
-			links: document.querySelectorAll(this.linkSelector).length,
-			menuSelector: this.itemSelector,
-			menuContainers: document.querySelectorAll(this.itemSelector).length,
-			scrollContainer: this.scrollContainerSelector ?? 'n/a',
-			collapseContainer: this.collapseContainerSelector
-				? document.querySelectorAll(this.collapseContainerSelector).length
-				: 'n/a',
-			collapseTurns: this.collapseTurnSelector
-				? document.querySelectorAll(this.collapseTurnSelector).length
-				: 'n/a',
-			collapseResponses: this.collapseResponseSelector
-				? document.querySelectorAll(this.collapseResponseSelector).length
-				: 'n/a',
+		logDebug(this.platformId, 'selector health:');
+		const entries: [string, string, number][] = [
+			['historySelector', this.historySelector, document.querySelectorAll(this.historySelector).length],
+			['rowSelector', this.rowSelector, document.querySelectorAll(this.rowSelector).length],
+			['linkSelector', this.linkSelector, document.querySelectorAll(this.linkSelector).length],
+			['menuSelector', this.itemSelector, document.querySelectorAll(this.itemSelector).length],
+		];
+		if (this.scrollContainerSelector) {
+			entries.push(['scrollContainer', this.scrollContainerSelector, document.querySelectorAll(this.scrollContainerSelector).length]);
+		}
+		if (this.collapseContainerSelector) {
+			entries.push(['collapseContainer', this.collapseContainerSelector, document.querySelectorAll(this.collapseContainerSelector).length]);
+		}
+		if (this.collapseTurnSelector) {
+			entries.push(['collapseTurn', this.collapseTurnSelector, document.querySelectorAll(this.collapseTurnSelector).length]);
+		}
+		if (this.collapseResponseSelector) {
+			entries.push(['collapseResponse', this.collapseResponseSelector, document.querySelectorAll(this.collapseResponseSelector).length]);
+		}
+		entries.forEach(([name, sel, count]) => {
+			const state = count > 0 ? 'ok  ' : 'DEAD';
+			const note = name === 'menuSelector' ? '  (0 is expected until a menu opens)' : '';
+			logDebug(this.platformId, `  ${state} ${name} '${sel}' count=${count}${note}`);
 		});
+	}
+
+	/**
+	 * Prints the subtree rooted at `root` as an indented outline, so the exact
+	 * shape of a resolved container (an open native menu, a chat row) can be
+	 * read straight off the console and re-keyed without guessing.
+	 * @protected
+	 * @param label - Short prefix describing what is being dumped.
+	 * @param root - Node to outline; a null root is reported instead of throwing.
+	 * @param maxDepth - Levels below `root` to include.
+	 */
+	protected logDomTree(label: string, root: Element | null, maxDepth = 4): void {
+		if (!root) {
+			logDebug(this.platformId, `  ${label} tree: null root`);
+			return;
+		}
+		logDebug(this.platformId, `  ${label} tree (root=${describeNode(root)}, depth<=${maxDepth}):`);
+		dumpDomTree(root, maxDepth).forEach(line => logDebug(this.platformId, `  ${line}`));
+	}
+
+	/**
+	 * Prints the click target's ancestor chain, deepest first, with each level's
+	 * child count. This is what makes a broken `historySelector`/`rowSelector`
+	 * diagnosable: the row wrapper is the shallowest ancestor owning both the
+	 * chat link and the menu trigger, so it can be picked off this list directly.
+	 * @protected
+	 * @param el - The clicked element (or any node to walk up from).
+	 * @param maxDepth - How many ancestors to include.
+	 */
+	protected logAncestors(el: Element | null, maxDepth = 10): void {
+		logDebug(this.platformId, '  click-path ancestors (deepest first):');
+		describeAncestors(el, maxDepth).forEach(line => logDebug(this.platformId, line));
+	}
+
+	/**
+	 * Outlines the most recently mounted native popup. Every adapter ends up
+	 * needing exactly this when its menu lookup misses, so the traversal lives
+	 * here and each platform only supplies the selectors it considers a popup.
+	 * @protected
+	 * @param selector - What counts as a popup on this platform.
+	 * @param maxDepth - Levels below the popup root to include.
+	 */
+	protected logLastOpenMenu(selector = '[role="menu"], [role="dialog"]', maxDepth = 4): void {
+		const menus = Array.from(document.querySelectorAll<HTMLElement>(selector));
+		if (!menus.length) {
+			logDebug(this.platformId, `  no popup mounted for '${selector}' — nothing rendered to inspect`);
+			return;
+		}
+		logDebug(this.platformId, `  ${menus.length} popup node(s) for '${selector}'; outlining the last one`);
+		this.logDomTree('open menu', menus[menus.length - 1]!, maxDepth);
+	}
+
+	/**
+	 * Debug-only: dumps the menu that opened after a trigger click, even when the
+	 * click never resolved a chat id. Without this the menu structure stays
+	 * invisible exactly when the row selectors are broken — i.e. when it matters
+	 * most — because injection is skipped before it ever probes the menu.
+	 * @protected
+	 * @param delay - Grace period for the platform's portal to mount.
+	 */
+	protected scheduleMenuSnapshot(delay = 400): void {
+		if (!isDebug()) return;
+		setTimeout(() => {
+			logDebug(this.platformId, `menu snapshot at +${delay}ms:`);
+			this.logLastOpenMenu(this.menuSnapshotSelector);
+			logDebug(this.platformId, `  menuSelector '${this.itemSelector}' matches ${document.querySelectorAll(this.itemSelector).length} node(s)`);
+		}, delay);
 	}
 
 	/**
@@ -188,14 +261,22 @@ export abstract class LeftSidebarAdapter {
 						const title = this.getRowTitle(linkEl);
 						this.currentTargetChat = { id: chatId, title };
 						logDebug(this.platformId, 'resolved target chat', this.currentTargetChat);
+					} else {
+						logDebug(this.platformId, `rowSelector '${this.rowSelector}' matched, but linkSelector '${this.linkSelector}' found no chat id in it`);
+						this.logDomTree('row', chatRow, 3);
 					}
+				} else {
+					logDebug(this.platformId, `rowSelector '${this.rowSelector}' did NOT match inside the history container`);
+					this.logAncestors(target);
 				}
 			} else if (menuTrigger) {
-				logDebug(this.platformId, `historySelector "${this.historySelector}" did NOT match the click path`, {
-					rowSelector: this.rowSelector,
-					rowsInDocument: document.querySelectorAll(this.rowSelector).length,
-					linksInDocument: document.querySelectorAll(this.linkSelector).length,
+				logDebug(this.platformId, `historySelector '${this.historySelector}' did NOT match the click path`);
+				logDebug(this.platformId, '  selector counts in document:', {
+					historyContainers: document.querySelectorAll(this.historySelector).length,
+					rows: document.querySelectorAll(this.rowSelector).length,
+					links: document.querySelectorAll(this.linkSelector).length,
 				});
+				this.logAncestors(target);
 			}
 
 			// Primary lookup above only knows about the regular sidebar shape. Some
@@ -216,7 +297,10 @@ export abstract class LeftSidebarAdapter {
 			// stale target and skip injecting the folder menu item into unrelated menus.
 			if (!chatId) {
 				this.currentTargetChat = null;
-				if (menuTrigger) logDebug(this.platformId, 'no chatId resolved -> menu injection skipped');
+				if (menuTrigger) {
+					logDebug(this.platformId, 'no chatId resolved -> menu injection skipped');
+					this.scheduleMenuSnapshot();
+				}
 				return;
 			}
 			// Defer execution slightly to allow the SPA to render the context menu DOM into the document
@@ -498,6 +582,15 @@ export abstract class LeftSidebarAdapter {
 	 * @protected
 	 */
 	protected scrollContainerSelector: string | null = null;
+
+	/**
+	 * What counts as a native popup when taking a diagnostic snapshot of a
+	 * menu that opened after a click. Override on platforms whose dropdown
+	 * isn't exposed as `[role="menu"]` / `[role="dialog"]` (e.g. DeepSeek's
+	 * `.ds-dropdown-menu`). Diagnostics only — never used for injection.
+	 * @protected
+	 */
+	protected menuSnapshotSelector = '[role="menu"], [role="dialog"]';
 
 	/**
 	 * Resolves the actual scrollable element used by the scroll-and-retry

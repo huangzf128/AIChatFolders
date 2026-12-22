@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Added
+
+* Added three structure-dumping primitives to `src/utils/logger.ts`: `describeNode()` keeps every attribute except `style` (unlike `describeEl()`'s curated whitelist, which silently hid a renamed `data-testid`), `dumpDomTree()` prints an indented outline with a text snippet on leaf nodes so menu items are identifiable by their label rather than by class name, and `describeAncestors()` prints an element plus its ancestors with each level's child count.
+* Added four shared diagnostics helpers on `LeftSidebarAdapter`, so all four adapters dump DOM structure through one code path: `logDomTree()`, `logAncestors()`, `logLastOpenMenu()`, and `scheduleMenuSnapshot()`. Adapters now only supply their selectors; the traversal lives in the base class.
+
+### Changed
+
+* `logSelectorHealth()` now prints one selector per line with an explicit `ok` / `DEAD` verdict instead of a single object. DevTools truncated the old object with `…`, which is why the collapse counters were invisible in bug reports.
+* The click listener's failure path now distinguishes three cases and dumps the relevant structure for each: the history container didn't match (prints the click target's ancestor chain, where the row wrapper is the shallowest ancestor owning both the chat link and the menu trigger), the row didn't match inside the container (same chain), and the row matched but carried no chat id (dumps that row's subtree).
+* Every adapter's `logMenuDiagnostics()` now ends with `logLastOpenMenu()`, and the successful injection path outlines the resolved menu container before injecting, so the real menu shape is observable whether or not `itemSelector` currently matches. DeepSeek gained a `menuSnapshotSelector` field because its dropdown isn't exposed as `[role="menu"]`.
+* `scheduleMenuSnapshot()` captures the popup ~400ms after any trigger click that failed to resolve a chat id. Previously injection was skipped before anything probed the menu, leaving the menu structure invisible precisely when the row selectors were broken.
+* No selector values changed and no injection behaviour was altered; all of the above is gated behind `isDebug()`.
+
 ## [1.4.0] - 2026-12-22
 
 ### Changed

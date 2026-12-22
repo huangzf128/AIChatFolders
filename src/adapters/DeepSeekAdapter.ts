@@ -15,6 +15,9 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 	protected override scrollContainerSelector = this.historySelector;
 	protected override rowSelector = 'a[href*="/a/chat/s/"]';
 	protected override linkSelector = 'a[href*="/a/chat/s/"]';
+	// DeepSeek's dropdown is not exposed as [role="menu"], so the generic
+	// popup snapshot has to be told what to look for.
+	protected override menuSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"]';
 
 	constructor() {
         super();
@@ -76,6 +79,8 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			'.ds-floating-position-wrapper',
 			'[class*="dropdown"]',
 		], describeEl, 5);
+
+		this.logLastOpenMenu(this.menuSnapshotSelector);
 	}
 
     /**
