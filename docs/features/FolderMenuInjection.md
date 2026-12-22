@@ -179,13 +179,21 @@ leaving the native menu.
   inconsistent.
 
 ### Files Involved
+- `src/utils/logger.ts` — shared diagnostic module. `isDebug()` is the single
+  gate, backed by the compile-time constant `ISDEBUG`; `logDebug()` /
+  `logWarn()` / `logError()` all emit under the `[AIChatFolders:<tag>]`
+  prefix, and `describeEl()` renders a node as `tag#id.class[attrs]`.
 - `src/adapters/LeftSidebar.ts` — `initClickListener`,
   `resolveFallbackTargetChat` (default no-op), `showLevelMenu`,
   `insertCascadeMenu` (default appends to `document.body`),
   `placeCascadeMenu` (default assigns viewport `left`/`top`),
   `removeCascadeMenus`, `removeSubMenus`,
   `startCloseTimer`/`clearCloseTimer`, `closeNativeMenu` (default
-  Escape-based implementation).
+  Escape-based implementation), plus the shared diagnostics helpers
+  `logSelectorHealth()` (selector + match-count snapshot, called once
+  from every adapter's `init()`) and `logSelectorProbe()` (per-selector
+  match count and node descriptions, used by each adapter's
+  `logMenuDiagnostics()` when injection fails).
 - `src/adapters/ChatGPTAdapter.ts` —
   `itemSelector`, `createMenuItem`, `resolveMenuContainer`, `getChatInfo` per platform; inherits
   the default `closeNativeMenu()` and `resolveFallbackTargetChat()`.
@@ -360,6 +368,7 @@ leaving the native menu.
 | 2026-12-13 | `<commit-hash>` | Tinted the injected "Add to Folder" item amber (`#D97706`) so it stands out among the host's 4-5 native menu entries. Implemented as a single rule in `ComponentStyles` targeting `.aichat-folder-menu-item` and its descendants, so all four platforms are covered with no adapter changes. One tone is used with no `prefers-color-scheme` branch: amber-600 clears the 3:1 graphic bar on both light (~3.2:1) and dark (~4.2–5.3:1) popovers, and a colour-scheme query would misjudge users who set each platform's own Light/Dark toggle opposite to the OS theme. |
 | 2026-12-13 | `<commit-hash>` | Fixed ChatGPT "Add to Folder" after ChatGPT moved the chat-row action menu into a Radix portal rendered outside the chat row. Added `resolveMenuContainer()` (row-scoped query → trigger `aria-controls` → any visible menu) plus a 4 × 150ms retry that stops once the trigger is disconnected. Moved level 0 of the cascade out of `div[role="menu"]` and mounted it as a sibling of `[data-radix-popper-content-wrapper]`, because Radix's flex column plus transformed wrapper turned a nested `position: fixed` menu into one more native row; added a `placeCascadeMenu()` hook on the base class to compensate for that coordinate space. Also made `.aichat-cascade-menu` opt into `pointer-events: auto`, since Radix sets `pointer-events: none` on `<body>` while a menu is open. |
 | 2026-12-21 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on Gemini after Gemini replaced its Angular Material sidebar and menu with a React implementation. Re-keyed every selector onto the surviving `data-test-id` / `role` hooks (`itemSelector` `div.mat-mdc-menu-content` → `[role="menu"]`, `historySelector` `gem-nav-list-item` → `nav:has(> div[data-test-id="conversation"])`, `rowSelector` → `div[data-test-id="conversation"]`, title from `[data-test-id="conversation-title"]`). Added `resolveFallbackTargetChat()` — guarded to the row's action-menu trigger, resolving the row as the nearest ancestor holding exactly one chat link — because the rewritten row is no longer matched by `closest(rowSelector)` from every click path. Added `resolveMenuContainer()` to pick the visible, aria-label-matching menu (Gemini keeps the previous menu mounted while a new one opens) with a single ~350ms retry, and replaced hand-written inline padding with `buildMenuButton()`, which adopts a native row's classes and clones its icon/label slots so the entry aligns with the native ones instead of sitting to their right. `closeNativeMenu()` now falls back to a real pointer/mouse sequence on `document.body` for the backdrop-less React menu. |
+| 2026-12-22 | `<commit-hash>` | No injection change — added failure diagnostics so the next redesign is diagnosable from the console instead of by hand. Every adapter's `init()` now calls the base-class `logSelectorHealth()`, which prints each selector with its current match count, so a selector that stopped matching is visible at startup rather than discovered click-by-click. Each adapter gained a `logMenuDiagnostics()` that fires when injection fails (Claude's `tryInject()` retry chain exhausting, ChatGPT's Radix portal never resolving, DeepSeek's `itemSelector` matching nothing) and dumps the platform-specific candidate selectors via `logSelectorProbe()`. All of it is gated by the shared compile-time `ISDEBUG` constant in `src/utils/logger.ts` (Gemini's two private probe loops were folded onto the same helper). |
 
 ## TODO
 - [ ] None currently.

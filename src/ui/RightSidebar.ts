@@ -9,7 +9,8 @@ import { ICONS, MARKER_ICONS } from './icons';
 import { GlobalStyles } from '../ui/styles/index';
 import type { FolderData, AccountSettings, DomainSettings, NativeChangeType } from '../models/Folder';
 import { DEFAULT_ACCOUNT_SETTINGS, DEFAULT_DOMAIN_SETTINGS, DEFAULT_GLOBAL_SETTING, MARKER_TABLE, resolveColor } from '../models/Folder';
-import { LeftSidebarAdapter, logDebug } from '../adapters/LeftSidebar';
+import { LeftSidebarAdapter } from '../adapters/LeftSidebar';
+import { logDebug } from '../utils/logger';
 
 // Class name applied to native sidebar rows that should be hidden
 const NATIVE_HIDDEN_CLASS = 'aichat-native-hidden';

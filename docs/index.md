@@ -28,14 +28,31 @@ A browser extension that brings a folder system to ChatGPT, Gemini, Claude, and 
 ### Troubleshooting
 
 Diagnostic logging is **off by default** — the shipped extension writes nothing
-to the console. To turn it on when investigating a problem, open the platform
-page's DevTools console and run:
+to the console. All output goes through one shared module,
+[`src/utils/logger.ts`](../src/utils/logger.ts), whose single switch is a
+compile-time constant:
 
-```js
-localStorage.setItem('aichatfolders:debug', '1');
-location.reload();
+```ts
+export const ISDEBUG = false;
+
+export function isDebug(): boolean {
+	return ISDEBUG;
+}
 ```
 
-Turn it back off with `localStorage.setItem('aichatfolders:debug', '0')`.
-This single key controls both the isolated-world adapter logger and the
-MAIN-world bridge logger, since the bridge reads the page's own `localStorage`.
+To investigate a problem, set `ISDEBUG` to `true`, run `npm run build`, and
+reload the platform page. Every diagnostic line is prefixed
+`[AIChatFolders:<tag>]`, so the whole extension's output can be filtered in
+DevTools with a single `AIChatFolders` substring. The tag identifies the
+source: a platform id (`claude`, `gemini`, `chatgpt`, `deepseek`) for adapters,
+`bridge:<area>` for the MAIN-world bridges, and a module name (`options`,
+`lifecycle`) elsewhere.
+
+Because the switch is compiled in, there is no runtime toggle and no
+`localStorage` key to set or clear — flip the constant back to `false` and
+rebuild for a release build.
+
+The adapter base class also logs selector health once per `init()` and dumps
+the current DOM when a menu selector stops matching, which is what makes a
+platform redesign (like Claude's 2026-12 rewrite) show up as console output
+instead of a silently dead menu entry.

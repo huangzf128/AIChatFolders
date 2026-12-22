@@ -3,7 +3,7 @@
  * Handles the application lifecycle, UI mounting, and adapter binding.
  */
 import type { LeftSidebarAdapter } from './adapters/LeftSidebar';
-import { logDebug } from './adapters/LeftSidebar';
+import { logDebug, logError } from './utils/logger';
 import { RightSidebar } from './ui/RightSidebar';
 import { FolderManager } from './models/FolderManager';
 import { GeminiAdapter } from './adapters/GeminiAdapter';
@@ -69,5 +69,5 @@ function getAdapter(): LeftSidebarAdapter | null {
 
 // Execute the entry function
 initializeApp().catch(err => {
-    console.error('AIChatFolders initialization failed:', err);
+    logError('lifecycle', 'initialization failed', err);
 });

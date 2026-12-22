@@ -5,6 +5,8 @@
 // own network calls. This mirrors claude-main-bridge.ts's reasoning for the
 // same "world": "MAIN" requirement.
 
+import { logDebug, logWarn } from '../utils/logger';
+
 /**
  * GraphQL endpoint Gemini uses for conversation mutations.
  * Both rename and delete arrive here as a POST:
@@ -35,24 +37,6 @@ const DELETE_QUERY_SIGNATURE = '2/tdJ4zFa8opZfTfpdLPEa9x9Vwqp+aFSZ7H8xsdLhj84=';
 /** The conversation mutations the bridge synchronises. */
 type ConversationMutation = 'rename' | 'delete';
 
-/**
- * Diagnostic logging for this bridge.
- * Default: OFF, so a normal browsing session stays quiet. Turn it on at runtime
- * with `localStorage.setItem('aichatfolders:debug', '1')`, then reload.
- */
-const BRIDGE_DEBUG: boolean = (() => {
-	try {
-		return localStorage.getItem('aichatfolders:debug') === '1';
-	} catch {
-		return false;
-	}
-})();
-
-function bridgeDebug(tag: string, ...args: unknown[]): void {
-	if (!BRIDGE_DEBUG) return;
-	console.log(`[AIChatFolders:bridge:${tag}]`, ...args);
-}
-
 /** Native ids are prefixed with "c_"; sidebar links and stored chat ids are bare. */
 function stripChatPrefix(rawId: string): string {
 	return rawId.startsWith('c_') ? rawId.slice(2) : rawId;
@@ -64,7 +48,7 @@ function notifyConversationChanged(
   type: 'delete' | 'rename',
   extra?: { newTitle?: string },
 ): void {
-  bridgeDebug('notify', type, chatId, extra ?? '');
+  logDebug('bridge:notify', type, chatId, extra ?? '');
   window.dispatchEvent(new CustomEvent('aichatfolders:conversation-changed', { detail: { chatId, type, ...extra } }));
 }
 
@@ -221,11 +205,11 @@ async function confirmMutation(
 	const verdict = text === null ? null : responseConfirmsMutation(text, mutation);
 
 	if (verdict === false) {
-		bridgeDebug('graphql', `${mutation} not broadcast (response reports failure)`, chatId);
+		logDebug('bridge:graphql', `${mutation} not broadcast (response reports failure)`, chatId);
 		return;
 	}
-	bridgeDebug(
-		'graphql',
+	logDebug(
+		'bridge:graphql',
 		verdict === true
 			? `${mutation} confirmed by response`
 			: `${mutation} response unreadable; broadcasting on signature match`,
@@ -257,7 +241,7 @@ function handleGraphqlBody(url: string, bodyText: string, responseText: Promise<
 	try {
 		payload = JSON.parse(bodyText);
 	} catch {
-		bridgeDebug('graphql', 'non-JSON body on executeQuery', bodyText.slice(0, 300));
+		logDebug('bridge:graphql', 'non-JSON body on executeQuery', bodyText.slice(0, 300));
 		return;
 	}
 
@@ -266,30 +250,30 @@ function handleGraphqlBody(url: string, bodyText: string, responseText: Promise<
 	if (signature === RENAME_QUERY_SIGNATURE) {
 		const renamed = extractGraphqlRename(bodyText);
 		if (!renamed) {
-			bridgeDebug('graphql', 'rename signature matched but conversationId/title missing', {
+			logDebug('bridge:graphql', 'rename signature matched but conversationId/title missing', {
 				url,
 				variables: payload?.variables,
 			});
 			return;
 		}
-		bridgeDebug('graphql', 'rename detected (signature match)', renamed);
+		logDebug('bridge:graphql', 'rename detected (signature match)', renamed);
 		confirmMutation('rename', renamed.chatId, renamed.newTitle, responseText)
-			.catch(e => bridgeDebug('graphql', 'rename handler failed', e));
+			.catch(e => logDebug('bridge:graphql', 'rename handler failed', e));
 		return;
 	}
 
 	if (signature === DELETE_QUERY_SIGNATURE) {
 		const deletedId = extractGraphqlDelete(bodyText);
 		if (!deletedId) {
-			bridgeDebug('graphql', 'delete signature matched but conversationId missing', {
+			logDebug('bridge:graphql', 'delete signature matched but conversationId missing', {
 				url,
 				variables: payload?.variables,
 			});
 			return;
 		}
-		bridgeDebug('graphql', 'delete detected (signature match)', deletedId);
+		logDebug('bridge:graphql', 'delete detected (signature match)', deletedId);
 		confirmMutation('delete', deletedId, undefined, responseText)
-			.catch(e => bridgeDebug('graphql', 'delete handler failed', e));
+			.catch(e => logDebug('bridge:graphql', 'delete handler failed', e));
 		return;
 	}
 
@@ -298,7 +282,7 @@ function handleGraphqlBody(url: string, bodyText: string, responseText: Promise<
 		const nested = vars.request;
 		const carriesId = 'conversationId' in vars || (nested && typeof nested === 'object' && 'conversationId' in nested);
 		if (carriesId) {
-			bridgeDebug('graphql', 'executeQuery with an unknown querySignature', {
+			logDebug('bridge:graphql', 'executeQuery with an unknown querySignature', {
 				url,
 				querySignature: signature,
 				variables: vars,
@@ -330,7 +314,7 @@ window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
 			try {
 				bodyText = await input.clone().text();
 			} catch (e) {
-				console.warn('[AIChatFolders] Failed to clone Gemini request body.', e);
+				logWarn('bridge:gemini', 'Failed to clone Gemini request body.', e);
 			}
 		}
 	}

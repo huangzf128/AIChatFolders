@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Changed
+
+* Consolidated diagnostic logging into one shared module, `src/utils/logger.ts`. Previously there were three separate switches — `DEBUG_LOG` in `LeftSidebar.ts` and `BRIDGE_DEBUG` / `bridgeDebug()` in `gemini-main-bridge.ts`, both reading the `aichatfolders:debug` localStorage key, plus scattered raw `console.log/warn/error` calls across `content.ts`, `options.ts`, the adapters and the bridges. Now there is a single gate, `isDebug()`, backed by a plain compile-time constant `ISDEBUG` (default `false`): set it to `true` and rebuild to turn logging on, flip it back for a release build. No localStorage, no runtime toggle, nothing to reset.
+* Every log line now uses one prefix format, `[AIChatFolders:<tag>]`, so the extension's entire output can be filtered in DevTools by the single substring `AIChatFolders`. Tags follow a convention: platform id (`claude`, `gemini`, `chatgpt`, `deepseek`) for adapters, `bridge:<area>` for the MAIN-world bridges, and a module name (`options`, `lifecycle`) elsewhere.
+* Moved `logDebug()` and `describeEl()` out of `LeftSidebar.ts` into `src/utils/logger.ts`, and added `logWarn()` / `logError()` for failures that must stay visible even with debugging off. All 20-plus scattered `console.*` calls were routed through them.
+
+### Added
+
+* Added two shared diagnostics helpers on `LeftSidebarAdapter`, so all four adapters report their DOM assumptions identically: `logSelectorHealth()` prints each key selector and how many nodes it currently matches (called once from every adapter's `init()`, so a selector that has silently stopped matching shows up immediately), and `logSelectorProbe()` prints, per candidate selector, the match count and a compact `tag#id.class[attrs]` description of the first few nodes.
+* Each adapter now has a `logMenuDiagnostics()` that runs when "Add to Folder" injection fails — the Claude retry chain exhausting, ChatGPT's Radix portal never resolving, DeepSeek's `itemSelector` matching nothing — and dumps the platform-specific candidate selectors so a redesign can be re-keyed straight from the console. Gemini's two pre-existing private probe loops were folded onto the shared `logSelectorProbe()` helper.
+
 ## [1.3.9] - 2026-12-21
 
 ### Fixed

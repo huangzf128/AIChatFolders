@@ -16,6 +16,8 @@
 // NOTE: DeepSeek's delete endpoint used to take a single `chat_session_id`
 // string; it now batches ids into a `chat_session_ids` array (confirmed via
 // network tab), which also covers multi-select delete from the native UI.
+import { logWarn } from '../utils/logger';
+
 const DELETE_ENDPOINT_PATH = '/api/v0/chat_session/delete';
 const UPDATE_TITLE_ENDPOINT_PATH = '/api/v0/chat_session/update_title';
 
@@ -40,7 +42,7 @@ function extractDeletedChatIds(rawBody: string): string[] | null {
 		// Legacy shape fallback: a single chat id as a plain string field.
 		return typeof parsed?.chat_session_id === 'string' ? [parsed.chat_session_id] : null;
 	} catch (e) {
-		console.warn('[AIChatFolders] Failed to parse DeepSeek delete request body.', e);
+		logWarn('bridge:deepseek', 'Failed to parse DeepSeek delete request body.', e);
 		return null;
 	}
 }
@@ -53,7 +55,7 @@ function extractRenamedChat(rawBody: string): { chatId: string; newTitle: string
 		return { chatId: parsed.chat_session_id, newTitle: parsed.title };
 		}
 	} catch (e) {
-		console.warn('[AIChatFolders] Failed to parse DeepSeek update_title request body.', e);
+		logWarn('bridge:deepseek', 'Failed to parse DeepSeek update_title request body.', e);
 	}
 	return null;
 }
@@ -94,7 +96,7 @@ window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
 			try {
 				bodyText = await input.clone().text();
 			} catch (e) {
-				console.warn('[AIChatFolders] Failed to clone DeepSeek request body.', e);
+				logWarn('bridge:deepseek', 'Failed to clone DeepSeek request body.', e);
 			}
 		}
 	}

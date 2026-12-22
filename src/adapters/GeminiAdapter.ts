@@ -2,7 +2,8 @@
  * @file GeminiAdapter.ts
  * @description Implementation for Google Gemini with native menu injection.
  */
-import { LeftSidebarAdapter, logDebug, describeEl } from './LeftSidebar';
+import { LeftSidebarAdapter } from './LeftSidebar';
+import { logDebug, describeEl } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 
 export class GeminiAdapter extends LeftSidebarAdapter {
@@ -42,33 +43,6 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 		this.initClickListener();
 		this.initNativeChatSync();
 		this.initCollapseClickListener();
-	}
-
-	/**
-	 * One-line sanity check for every selector this adapter depends on.
-	 * A zero here means that feature silently stops working, so it is logged
-	 * at startup instead of being discovered click-by-click later.
-	 * @private
-	 */
-	private logSelectorHealth(): void {
-		logDebug(this.platformId, 'selector health', {
-			historySelector: this.historySelector,
-			historyContainers: document.querySelectorAll(this.historySelector).length,
-			rowSelector: this.rowSelector,
-			rows: document.querySelectorAll(this.rowSelector).length,
-			linkSelector: this.linkSelector,
-			links: document.querySelectorAll(this.linkSelector).length,
-			menuSelector: this.itemSelector,
-			collapseContainer: this.collapseContainerSelector
-				? document.querySelectorAll(this.collapseContainerSelector).length
-				: 'n/a',
-			collapseTurns: this.collapseTurnSelector
-				? document.querySelectorAll(this.collapseTurnSelector).length
-				: 'n/a',
-			collapseResponses: this.collapseResponseSelector
-				? document.querySelectorAll(this.collapseResponseSelector).length
-				: 'n/a',
-		});
 	}
 
 	protected createMenuItem(trigger?: HTMLElement): void {
@@ -253,22 +227,14 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	private logMenuDiagnostics(phase: string): void {
 		logDebug(this.platformId, `menu diagnostics (${phase}) — itemSelector "${this.itemSelector}" found 0 visible nodes`);
 
-		const probeSelectors = [
+		this.logSelectorProbe('probe', [
 			'[role="menu"]:not(.aichat-cascade-menu)',
 			'[role="menuitem"]',
 			'.cdk-overlay-container',
 			'.mat-mdc-menu-panel',
 			'[role="listbox"]',
 			'[class*="menu"]',
-		];
-		probeSelectors.forEach(sel => {
-			const nodes = Array.from(document.querySelectorAll(sel));
-			logDebug(
-				this.platformId,
-				`  probe "${sel}" count=${nodes.length}`,
-				nodes.slice(0, 5).map(describeEl).join(' | ')
-			);
-		});
+		], describeEl, 5);
 	}
 
 	/**
@@ -342,7 +308,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	private logSidebarDiagnostics(target: HTMLElement): void {
 		logDebug(this.platformId, 'sidebar diagnostics: trigger', describeEl(target));
 
-		const candidates = [
+		this.logSelectorProbe('container probe', [
 			'#sidenav-section-content-chats',
 			'nav:has(> div[data-test-id="conversation"])',
 			'div[data-test-id="conversation"]',
@@ -350,15 +316,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			'infinite-scroller',
 			'nav',
 			'[role="navigation"]',
-		];
-		candidates.forEach(sel => {
-			const nodes = Array.from(document.querySelectorAll(sel));
-			logDebug(
-				this.platformId,
-				`  container probe "${sel}" count=${nodes.length}`,
-				nodes.slice(0, 3).map(n => `${describeEl(n)} links=${n.querySelectorAll(this.linkSelector).length}`).join(' | ')
-			);
-		});
+		], n => `${describeEl(n)} links=${n.querySelectorAll(this.linkSelector).length}`, 3);
 	}
 
 	/**

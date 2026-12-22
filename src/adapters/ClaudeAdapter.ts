@@ -3,6 +3,7 @@
  * @description Implementation for Anthropic Claude with native menu injection and SPA smooth navigation.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
+import { logDebug, logWarn, describeEl } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 import { ICONS } from '../ui/icons';
 
@@ -56,6 +57,8 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 	 * Invoked only after user authentication is confirmed in content.ts
 	 */
 	public init(): void {
+		logDebug(this.platformId, 'init() called');
+		this.logSelectorHealth();
 		this.initClickListener();
 		this.initNativeChatSync();
 		this.initCollapseClickListener();
@@ -169,13 +172,39 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 		const menuContainer = this.resolveMenuContainer();
 		if (!menuContainer) {
 			const MAX_ATTEMPTS = 60;	// ~1.5s at 25ms intervals
-			if (attempt >= MAX_ATTEMPTS) return;
+			if (attempt >= MAX_ATTEMPTS) {
+				this.logMenuDiagnostics();
+				return;
+			}
 			this.injectRetryTimer = setTimeout(() => this.tryInject(generation, attempt + 1), 25);
 			return;
 		}
 
-		if (menuContainer.querySelector('.aichat-folder-menu-item')) return;
+		if (menuContainer.querySelector('.aichat-folder-menu-item')) {
+			logDebug(this.platformId, 'menu item already present ->', describeEl(menuContainer));
+			return;
+		}
+		logDebug(this.platformId, 'injecting into', describeEl(menuContainer), 'cachedChat:', this.currentTargetChat);
 		this.injectMenuButton(menuContainer);
+	}
+
+	/**
+	 * Dumps what the page actually rendered for the just-opened menu when the
+	 * retry chain gave up, so a stale `itemSelector` (Claude DOM redesign) can
+	 * be re-keyed from the log instead of guessed.
+	 * @private
+	 */
+	private logMenuDiagnostics(): void {
+		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" never matched within 1.5s`);
+
+		this.logSelectorProbe('probe', [
+			'[role="menu"]',
+			'[role="menuitem"]',
+			'[role="dialog"]',
+			'[data-cds-sheet-scroll]',
+			'[role="presentation"]',
+			'[class*="menu"]',
+		], describeEl, 5);
 	}
 
 	private injectMenuButton(menuContainer: HTMLElement): void {
@@ -259,7 +288,7 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 					return match[0];
 				}
 			} catch (e) {
-				console.warn(`[AIChatFolders] Failed to read localStorage key "${key}".`, e);
+				logWarn(this.platformId, `Failed to read localStorage key "${key}".`, e);
 			}
 		}
 		return null;

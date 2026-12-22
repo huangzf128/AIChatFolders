@@ -1,4 +1,5 @@
 import { FolderManager } from './models/FolderManager';
+import { logDebug, logError } from './utils/logger';
 import type { DomainSettings } from './models/Folder';
 
 type PlatformKey = 'gemini' | 'chatgpt' | 'claude' | 'deepseek';
@@ -57,7 +58,7 @@ async function loadSettings(): Promise<void> {
             await FolderManager.updateDomainSettings({ enabled: enableCheckbox.checked }, platform);
             showToast('saved');
           } catch (error) {
-            console.error(`[AIChatFolders] Failed to save ${platform} enable setting:`, error);
+            logError('options', `Failed to save ${platform} enable setting`, error);
           }
         });
       }
@@ -71,12 +72,12 @@ async function loadSettings(): Promise<void> {
             await FolderManager.updateDomainSettings({ syncNativeChanges: syncCheckbox.checked }, platform);
             showToast('saved');
           } catch (error) {
-            console.error(`[AIChatFolders] Failed to save ${platform} sync setting:`, error);
+            logError('options', `Failed to save ${platform} sync setting`, error);
           }
         });
       }
     } catch (error) {
-      console.error(`[AIChatFolders] Failed to load settings for ${platform}:`, error);
+      logError('options', `Failed to load settings for ${platform}`, error);
     }
   }
 }
@@ -97,7 +98,7 @@ async function loadCloudSyncToggle(): Promise<void> {
   try {
     toggle.checked = await FolderManager.isCloudSyncEnabled();
   } catch (error) {
-    console.error('[AIChatFolders] Failed to load cloud sync setting:', error);
+    logError('options', 'Failed to load cloud sync setting', error);
   }
 
   toggle.addEventListener('change', async () => {
@@ -105,7 +106,7 @@ async function loadCloudSyncToggle(): Promise<void> {
       await FolderManager.setCloudSyncEnabled(toggle.checked);
       showToast('saved');
     } catch (error) {
-      console.error('[AIChatFolders] Failed to save cloud sync setting:', error);
+      logError('options', 'Failed to save cloud sync setting', error);
     }
   });
 }
@@ -128,7 +129,7 @@ function setupCollapsibles(): void {
     const toggleText = header.querySelector<HTMLElement>('.toggle-text');
 
     if (!content) {
-      console.error(`[AIChatFolders] Collapsible target #${targetId} not found`);
+      logError('options', `Collapsible target #${targetId} not found`);
       return;
     }
 
@@ -242,7 +243,7 @@ function setupExport(): void {
 			a.click();
 			URL.revokeObjectURL(url);
 		} catch (error) {
-			console.error('[AIChatFolders] Export failed:', error);
+			logError('options', 'Export failed', error);
 			alert('Export failed. Please check the console for details.');
 		}
 	});
@@ -338,7 +339,7 @@ function setupImport(): void {
 			alert(successMsg);
 			window.location.reload();
 		} catch (err) {
-			console.error('Failed to parse JSON file:', err);
+			logError('options', 'Failed to parse JSON file', err);
 			const failMsg = chrome.i18n.getMessage('importFailed') || 'Invalid JSON file.';
 			alert(failMsg);
 		}
@@ -350,7 +351,7 @@ function setupImport(): void {
 
 // Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', () => {
-  console.log('[AIChatFolders] Options page loaded');
+  logDebug('options', 'Options page loaded');
   applyI18n();
   loadSettings();
   loadCloudSyncToggle();

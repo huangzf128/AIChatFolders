@@ -3,6 +3,7 @@
  * @description Implementation for DeepSeek with native menu injection and SPA smooth navigation.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
+import { logDebug, logWarn, describeEl } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 import { ICONS } from '../ui/icons';
 
@@ -23,13 +24,19 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 	 * Invoked only after user authentication is confirmed in content.ts
 	 */
 	public init(): void {
+		logDebug(this.platformId, 'init() called');
+		this.logSelectorHealth();
 		this.initClickListener();
 		this.initNativeChatSync();
 	}
 
 	protected createMenuItem(): void {
         const menuContainer = document.querySelector(this.itemSelector);
-        if (!menuContainer || menuContainer.querySelector('.aichat-folder-menu-item')) return;
+        if (!menuContainer) {
+			this.logMenuDiagnostics();
+			return;
+		}
+        if (menuContainer.querySelector('.aichat-folder-menu-item')) return;
 
         const button = document.createElement('div');
         button.className = 'aichat-folder-menu-item ds-dropdown-menu-option ds-dropdown-menu-option--none';
@@ -51,6 +58,24 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
         });
 
         button.addEventListener('mouseleave', () => this.startCloseTimer());	
+	}
+
+	/**
+	 * Dumps what the page actually rendered for the just-opened dropdown when
+	 * `itemSelector` missed, so a stale selector (DeepSeek DOM redesign) can be
+	 * re-keyed from the log instead of guessed.
+	 * @private
+	 */
+	private logMenuDiagnostics(): void {
+		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" matched nothing`);
+
+		this.logSelectorProbe('probe', [
+			'.ds-dropdown-menu',
+			'[role="menu"]',
+			'[role="menuitem"]',
+			'.ds-floating-position-wrapper',
+			'[class*="dropdown"]',
+		], describeEl, 5);
 	}
 
     /**
@@ -110,7 +135,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			const parsed = JSON.parse(raw);
 			return parsed?.value ?? null;
 		} catch (e) {
-			console.warn('[AIChatFolders] Failed to parse DeepSeek userToken from localStorage.', e);
+			logWarn(this.platformId, 'Failed to parse DeepSeek userToken from localStorage.', e);
 			return null;
 		}
 	}
@@ -151,7 +176,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 		// login/init script may not have written the token yet at this point.
 		const token = await this.waitForAuthToken();
 		if (!token) {
-			console.warn('[AIChatFolders] DeepSeek auth token not found after waiting.');
+			logWarn(this.platformId, 'auth token not found after waiting.');
 			return null;
 		}
 
@@ -176,7 +201,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			}
 			return null;
 		} catch (e) {
-			console.warn('[AIChatFolders] Failed to fetch DeepSeek user info.', e);
+			logWarn(this.platformId, 'Failed to fetch user info.', e);
 			return null;
 		}
 	}

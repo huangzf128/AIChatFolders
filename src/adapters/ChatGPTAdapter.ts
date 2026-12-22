@@ -4,6 +4,7 @@
  * and custom SPA (Single Page Application) navigation logic.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
+import { logDebug, logWarn, describeEl } from '../utils/logger';
 import { ICONS } from '../ui/icons';
 import { FolderManager } from '../models/FolderManager';
 
@@ -36,6 +37,8 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	 * Invoked only after user authentication is confirmed in content.ts
 	 */
 	public init(): void {
+		logDebug(this.platformId, 'init() called');
+		this.logSelectorHealth();
 		this.initClickListener();
 		this.initNativeChatSync();
 		this.initCollapseClickListener();
@@ -98,7 +101,9 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 			// row is gone so a menu that already closed never gets a late injection.
 			if (attempt < 4 && trigger?.isConnected) {
 				window.setTimeout(() => this.createMenuItem(trigger, attempt + 1), 150);
+				return;
 			}
+			if (trigger?.isConnected) this.logMenuDiagnostics();
 			return;
 		}
 
@@ -235,6 +240,24 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	}
 
 	/**
+	 * Dumps what the page actually rendered for the just-opened menu when the
+	 * retry chain gave up, so a stale `itemSelector` (ChatGPT DOM redesign) can
+	 * be re-keyed from the log instead of guessed.
+	 * @private
+	 */
+	private logMenuDiagnostics(): void {
+		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" never yielded a usable container + [role="menuitem"]`);
+
+		this.logSelectorProbe('probe', [
+			'[role="menu"]',
+			'[role="menuitem"]',
+			'[role="dialog"]',
+			'[data-radix-popper-content-wrapper]',
+			'[class*="menu"]',
+		], describeEl, 5);
+	}
+
+	/**
 	 * ChatGPT's menu lives in a Radix popper whose wrapper is translated, so
 	 * "position: fixed" resolves against that wrapper instead of the viewport.
 	 * Measure where the cascade lands at (0, 0) and offset the requested
@@ -308,7 +331,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 
 			return this.accountKey;
 		} catch (e) {
-			console.warn("[AIChatFolders] Parse client-bootstrap failed.", e);
+			logWarn(this.platformId, 'Parse client-bootstrap failed.', e);
 			return null;
 		}
 	}

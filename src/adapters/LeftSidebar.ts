@@ -5,49 +5,7 @@
  */
 
 import type { NativeChangeType } from '../models/Folder';
-
-/**
- * Diagnostic log switch for the menu-injection pipeline.
- * Default: OFF, so a normal browsing session stays quiet. Turn it on at runtime
- * with `localStorage.setItem('aichatfolders:debug', '1')` in the page console,
- * then reload; `'0'` (or removing the key) turns it back off.
- */
-export const DEBUG_LOG: boolean = (() => {
-	try {
-		return localStorage.getItem('aichatfolders:debug') === '1';
-	} catch {
-		return false;
-	}
-})();
-
-export function logDebug(tag: string, ...args: unknown[]): void {
-	if (!DEBUG_LOG) return;
-	console.log(`[AIChatFolders:${tag}]`, ...args);
-}
-
-/**
- * Compact single-line description of a DOM node: tag#id.class[attrs].
- * Class list is truncated to the first 6 entries to keep Angular Material
- * class strings readable.
- */
-export function describeEl(el: Element | null): string {
-	if (!el) return 'null';
-	const tag = el.tagName.toLowerCase();
-	const id = el.id ? `#${el.id}` : '';
-	const classes = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean);
-	const classStr = classes.length
-		? '.' + classes.slice(0, 6).join('.') + (classes.length > 6 ? `(+${classes.length - 6})` : '')
-		: '';
-	const attrs = ['role', 'aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-label', 'data-test-id', 'data-testid']
-		.map(name => {
-			const value = el.getAttribute(name);
-			if (!value) return '';
-			return `${name}="${value.length > 40 ? value.slice(0, 40) + '…' : value}"`;
-		})
-		.filter(Boolean)
-		.join(' ');
-	return `${tag}${id}${classStr}${attrs ? ' ' + attrs : ''}`;
-}
+import { logDebug, describeEl } from '../utils/logger';
 
 /**
  * Abstract adapter that bridges the application core with specific AI platform UIs (e.g., Gemini, ChatGPT).
@@ -123,6 +81,68 @@ export abstract class LeftSidebarAdapter {
 	 */
 	public getResolvedAccountKey(): string | null {
 		return this.accountKey;
+	}
+
+	// ── Diagnostics ────────────────────────────────────────────────────────
+	// Shared logging helpers so every adapter reports its DOM assumptions the
+	// same way, and a selector that silently stopped matching (site redesign)
+	// shows up in the console instead of being discovered click-by-click later.
+
+	/**
+	 * One-line sanity check for every selector this adapter depends on.
+	 * Counts are evaluated against the current document, so a 0 means the
+	 * related feature is silently dead. Call once from `init()`.
+	 * Note: the menu selector legitimately counts 0 while no native menu is
+	 * open — it is listed to confirm the selector still parses and matches.
+	 * @protected
+	 */
+	protected logSelectorHealth(): void {
+		logDebug(this.platformId, 'selector health', {
+			historySelector: this.historySelector,
+			historyContainers: document.querySelectorAll(this.historySelector).length,
+			rowSelector: this.rowSelector,
+			rows: document.querySelectorAll(this.rowSelector).length,
+			linkSelector: this.linkSelector,
+			links: document.querySelectorAll(this.linkSelector).length,
+			menuSelector: this.itemSelector,
+			menuContainers: document.querySelectorAll(this.itemSelector).length,
+			scrollContainer: this.scrollContainerSelector ?? 'n/a',
+			collapseContainer: this.collapseContainerSelector
+				? document.querySelectorAll(this.collapseContainerSelector).length
+				: 'n/a',
+			collapseTurns: this.collapseTurnSelector
+				? document.querySelectorAll(this.collapseTurnSelector).length
+				: 'n/a',
+			collapseResponses: this.collapseResponseSelector
+				? document.querySelectorAll(this.collapseResponseSelector).length
+				: 'n/a',
+		});
+	}
+
+	/**
+	 * Prints, for each probe selector, how many nodes currently match and a
+	 * short description of the first few. Used when a keyed selector missed,
+	 * so the new DOM can be re-keyed from the log without guessing.
+	 * @protected
+	 * @param label - Short prefix describing the probe batch (e.g. 'probe').
+	 * @param selectors - Candidate selectors to evaluate.
+	 * @param formatNode - Per-node formatter; defaults to `describeEl`.
+	 * @param limit - Max nodes described per selector.
+	 */
+	protected logSelectorProbe(
+		label: string,
+		selectors: string[],
+		formatNode: (el: HTMLElement) => string = describeEl,
+		limit = 3
+	): void {
+		selectors.forEach(sel => {
+			const nodes = Array.from(document.querySelectorAll<HTMLElement>(sel));
+			logDebug(
+				this.platformId,
+				`  ${label} "${sel}" count=${nodes.length}`,
+				nodes.slice(0, limit).map(formatNode).join(' | ')
+			);
+		});
 	}
 
 	/**

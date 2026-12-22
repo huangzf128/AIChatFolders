@@ -12,6 +12,8 @@
 //     -> 200 OK
 // Both share the same {uuid} path segment, so a single id pattern covers
 // them — it just needs to tolerate an optional trailing "/rename".
+import { logWarn } from '../utils/logger';
+
 const CONVERSATION_ID_PATTERN = /\/backend-api\/conversation\/id\/([0-9a-fA-F-]{36})(?:[/?]|$)/;
 const RENAME_URL_SUFFIX = '/rename';
 
@@ -55,7 +57,7 @@ window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
 			try {
 				bodyText = await input.clone().text();
 			} catch (e) {
-				console.warn('[AIChatFolders] Failed to clone ChatGPT rename request body.', e);
+				logWarn('bridge:chatgpt', 'Failed to clone ChatGPT rename request body.', e);
 			}
 		}
 	}
