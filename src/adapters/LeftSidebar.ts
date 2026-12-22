@@ -104,13 +104,24 @@ export abstract class LeftSidebarAdapter {
 	 * One-line-per-selector sanity check for every selector this adapter depends on.
 	 * Counts are evaluated against the current document, so a `DEAD` marker means the
 	 * related feature is silently broken right now (typically a site redesign).
-	 * Call once from `init()`.
+	 * Called from the click listener rather than from `init()`: at init the SPA's
+	 * sidebar is usually still rendering, so every selector reads as `DEAD` and the
+	 * snapshot can't tell "not rendered yet" from "no longer matches".
 	 * One selector per line on purpose: DevTools truncates a long object with `…`,
 	 * which used to hide the collapse counters behind the sidebar ones.
+	 * When `chatWrapperSelector` still matches, the first matching row is outlined as
+	 * well: a single row contains the chat link, the action button and the row wrapper
+	 * itself, i.e. everything the remaining selectors need to be re-keyed against.
+	 * The native menu is deliberately not outlined here — it does not exist until it
+	 * is opened, and one menu subtree is far too large to paste into a bug report.
 	 * Note: the menu selector legitimately counts 0 while no native menu is open.
+	 * Returns immediately when debugging is off: the DOM queries and the row dump
+	 * below are real work, and doing them for output that would be discarded is
+	 * pure overhead on every click.
 	 * @protected
 	 */
 	protected logSelectorHealth(): void {
+		if (!isDebug()) return;
 		logDebug(this.platformId, 'selector health:');
 		const entries: [string, string, number][] = [
 			['leftSideNavSelector', this.leftSideNavSelector, document.querySelectorAll(this.leftSideNavSelector).length],
@@ -135,6 +146,13 @@ export abstract class LeftSidebarAdapter {
 			const note = name === 'nativeMenuSelector' ? '  (0 is expected until a menu opens)' : '';
 			logDebug(this.platformId, `  ${state} ${name} '${sel}' count=${count}${note}`);
 		});
+
+		// Outline one live row, so the link, the action button and the row wrapper
+		// can all be read off a single dump instead of one selector at a time.
+		const firstRow = document.querySelector(this.chatWrapperSelector);
+		if (firstRow) {
+			this.logDomTree('first chatWrapper', firstRow, 4);
+		}
 	}
 
 	/**
@@ -147,6 +165,7 @@ export abstract class LeftSidebarAdapter {
 	 * @param maxDepth - Levels below `root` to include.
 	 */
 	protected logDomTree(label: string, root: Element | null, maxDepth = 4): void {
+		if (!isDebug()) return;
 		if (!root) {
 			logDebug(this.platformId, `  ${label} tree: null root`);
 			return;
@@ -165,6 +184,7 @@ export abstract class LeftSidebarAdapter {
 	 * @param maxDepth - How many ancestors to include.
 	 */
 	protected logAncestors(el: Element | null, maxDepth = 10): void {
+		if (!isDebug()) return;
 		logDebug(this.platformId, '  click-path ancestors (deepest first):');
 		describeAncestors(el, maxDepth).forEach(line => logDebug(this.platformId, line));
 	}
@@ -178,6 +198,7 @@ export abstract class LeftSidebarAdapter {
 	 * @param maxDepth - Levels below the popup root to include.
 	 */
 	protected logLastOpenMenu(selector = '[role="menu"], [role="dialog"]', maxDepth = 4): void {
+		if (!isDebug()) return;
 		const menus = Array.from(document.querySelectorAll<HTMLElement>(selector));
 		if (!menus.length) {
 			logDebug(this.platformId, `  no popup mounted for '${selector}' — nothing rendered to inspect`);
@@ -220,6 +241,7 @@ export abstract class LeftSidebarAdapter {
 		formatNode: (el: HTMLElement) => string = describeEl,
 		limit = 3
 	): void {
+		if (!isDebug()) return;
 		selectors.forEach(sel => {
 			const nodes = Array.from(document.querySelectorAll<HTMLElement>(sel));
 			logDebug(
@@ -258,7 +280,14 @@ export abstract class LeftSidebarAdapter {
 			}
 
 			const menuTrigger = target.closest('button, [role="button"], [aria-haspopup], gem-icon-button');
-			logDebug(this.platformId, 'click', describeEl(target), menuTrigger ? `trigger=${describeEl(menuTrigger)}` : 'trigger=none');
+			if (isDebug()) {
+				logDebug(this.platformId, 'click', describeEl(target), menuTrigger ? `trigger=${describeEl(menuTrigger)}` : 'trigger=none');
+			}
+
+			// Print the selector table on the click rather than in `init()`: the DOM
+			// is fully rendered by then, so a `DEAD` line means the selector really
+			// stopped matching, not that the SPA hadn't mounted the sidebar yet.
+			this.logSelectorHealth();
 
 			let chatId = '';
 			// get chat info

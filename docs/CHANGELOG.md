@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+* Renamed the four per-adapter selectors so each name states the DOM node it targets. The old names were routinely misread: `itemSelector` sounded like a menu *item* but is the menu *container*, and `historySelector` sounded like a history list but is the entire left navigation panel. `historySelector` → `leftSideNavSelector`, `rowSelector` → `chatWrapperSelector` (DeepSeek sets it equal to `chatLinkSelector`, because its row *is* the anchor), `linkSelector` → `chatLinkSelector` (the anchor whose `href` supplies the chat id), `itemSelector` → `nativeMenuSelector`. No selector values changed and no injection or hiding behaviour changed.
+* Moved the selector-health snapshot out of `init()` and onto every click. `logSelectorHealth()` ran at `document_idle`, where the SPA's sidebar is still rendering, so all seven selectors reported `DEAD` on a perfectly healthy page — the report could not distinguish "not rendered yet" from "no longer matches", which is exactly the question it exists to answer. It now runs from `initClickListener()`, where the DOM is fully mounted, and additionally outlines the first matching chat row: one row contains the chat link, the action button and the row wrapper, so the remaining selectors can be re-keyed from a single dump instead of one selector at a time. The native menu is deliberately not outlined — it does not exist until opened, and a menu subtree is too large to paste into a bug report. `nativeMenuSelector` still legitimately counts 0 at click time, since the click handler runs before the platform mounts its menu; the real menu shape continues to come from `scheduleMenuSnapshot()`. Every diagnostic helper now early-returns on `isDebug()`, so with debugging off a click costs one selector lookup instead of a handful of `querySelectorAll` calls plus a subtree dump whose output would be discarded.
+
 ## [1.4.1] - 2026-12-22
 
 ### Added

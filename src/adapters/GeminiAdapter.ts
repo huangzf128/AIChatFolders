@@ -39,7 +39,6 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	 */
 	public init(): void {
 		logDebug(this.platformId, 'init() called');
-		this.logSelectorHealth();
 		this.initClickListener();
 		this.initNativeChatSync();
 		this.initCollapseClickListener();

@@ -52,7 +52,13 @@ Because the switch is compiled in, there is no runtime toggle and no
 `localStorage` key to set or clear — flip the constant back to `false` and
 rebuild for a release build.
 
-The adapter base class also logs selector health once per `init()` and dumps
-the current DOM when a menu selector stops matching, which is what makes a
+The adapter base class also logs selector health on every click and
+dumps the current DOM when a menu selector stops matching, which is what makes a
 platform redesign (like Claude's 2026-12 rewrite) show up as console output
-instead of a silently dead menu entry.
+instead of a silently dead menu entry. The snapshot is deliberately taken on the
+click rather than in `init()`: at init the SPA's sidebar is usually still
+rendering, so every selector reads as `DEAD` and the report cannot tell "not
+rendered yet" from "no longer matches". When the chat-row selector still matches,
+one row is outlined too, so the link, the action button and the row wrapper can
+all be read off a single dump; the native menu is never outlined, since it does
+not exist until opened and one menu subtree is too large to paste into a report.
