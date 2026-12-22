@@ -14,11 +14,11 @@ export class GeminiAdapter extends LeftSidebarAdapter {
     // it is now a React layer rendered as `div[role="menu"]` with an
     // aria-label naming the chat, mounted inside a layer host at the end of
     // <body>. Only the ARIA role survived the rewrite, so key off that.
-    itemSelector = '[role="menu"]';
-	protected override historySelector = 'nav:has(> div[data-test-id="conversation"])';
+    nativeMenuSelector = '[role="menu"]';
+	protected override leftSideNavSelector = 'nav:has(> div[data-test-id="conversation"])';
 	protected override scrollContainerSelector = 'infinite-scroller';
-	protected override rowSelector = 'div[data-test-id="conversation"]';
-	protected override linkSelector = 'a[href*="/app/"]';
+	protected override chatWrapperSelector = 'div[data-test-id="conversation"]';
+	protected override chatLinkSelector = 'a[href*="/app/"]';
 
 	// Collapse AI Answers — see LeftSidebar.ts for the shared mechanics.
 	// DOM shape (confirmed via inspection):
@@ -26,9 +26,9 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	//     > conversation-container            (one per turn; anchor lands here)
 	//         > model-response > response-container
 	//             > .response-container-content > .response-content   (collapse target)
-	protected override collapseContainerSelector = '[data-test-id="chat-history-container"]';
-	protected override collapseTurnSelector = '.conversation-container';
-	protected override collapseResponseSelector = '.response-content';
+	protected override transcriptContainerSelector = '[data-test-id="chat-history-container"]';
+	protected override transcriptTurnSelector = '.conversation-container';
+	protected override transcriptResponseSelector = '.response-content';
 
 	constructor() {
         super();
@@ -47,7 +47,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 
 	protected createMenuItem(trigger?: HTMLElement): void {
 		if (trigger) {
-			const row = trigger.closest(this.rowSelector);
+			const row = trigger.closest(this.chatWrapperSelector);
 			const controlsEl = trigger.closest('[aria-controls]');
 			logDebug(
 				this.platformId,
@@ -201,7 +201,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	 * @private
 	 */
 	private resolveMenuContainer(): HTMLElement | null {
-		const candidates = Array.from(document.querySelectorAll<HTMLElement>(this.itemSelector))
+		const candidates = Array.from(document.querySelectorAll<HTMLElement>(this.nativeMenuSelector))
 			.filter(menu => menu.getBoundingClientRect().width > 0 || menu.offsetParent !== null);
 		if (candidates.length === 0) return null;
 
@@ -219,13 +219,13 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 
 	/**
 	 * Dumps what the page actually rendered for the just-opened menu, so a
-	 * stale `itemSelector` (Gemini DOM change) can be re-keyed from the log
+	 * stale `nativeMenuSelector` (Gemini DOM change) can be re-keyed from the log
 	 * without guessing. Runs twice (50ms / 350ms) to distinguish "selector
 	 * changed" from "menu mounts later than the base class's 50ms call".
 	 * @private
 	 */
 	private logMenuDiagnostics(phase: string): void {
-		logDebug(this.platformId, `menu diagnostics (${phase}) — itemSelector "${this.itemSelector}" found 0 visible nodes`);
+		logDebug(this.platformId, `menu diagnostics (${phase}) — nativeMenuSelector "${this.nativeMenuSelector}" found 0 visible nodes`);
 
 		this.logSelectorProbe('probe', [
 			'[role="menu"]:not(.aichat-cascade-menu)',
@@ -243,7 +243,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	 * Secondary resolution path for Gemini's chat rows.
 	 *
 	 * Gemini replaced the Angular `<gem-nav-list-item>` history list with a
-	 * React/stylex implementation, so `rowSelector` no longer matches and
+	 * React/stylex implementation, so `chatWrapperSelector` no longer matches and
 	 * `closest()` from the "…" trigger returns null. Instead of depending on
 	 * any exact tag, this walks UP from the clicked trigger to the first
 	 * ancestor that contains exactly one chat link — that ancestor is the
@@ -268,7 +268,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			return null;
 		}
 
-		const link = row.querySelector(this.linkSelector) as HTMLAnchorElement | null;
+		const link = row.querySelector(this.chatLinkSelector) as HTMLAnchorElement | null;
 		const rawId = link?.getAttribute('href')?.split('/').pop() || '';
 		const id = this.cleanChatId(rawId);
 		if (!id) {
@@ -287,7 +287,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	private findRowBySingleLink(target: HTMLElement): HTMLElement | null {
 		let probe = target.parentElement;
 		for (let depth = 0; probe && probe !== document.body && depth < 12; depth++) {
-			const linkCount = probe.querySelectorAll(this.linkSelector).length;
+			const linkCount = probe.querySelectorAll(this.chatLinkSelector).length;
 			if (linkCount === 1) return probe;
 			if (linkCount > 1) return null; // walked past the row into the list
 			probe = probe.parentElement;
@@ -303,7 +303,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 
 	/**
 	 * Reports which of the candidate container selectors still match, so a stale
-	 * `historySelector` / `rowSelector` can be re-keyed from the log instead of
+	 * `leftSideNavSelector` / `chatWrapperSelector` can be re-keyed from the log instead of
 	 * guessed.
 	 * @private
 	 */
@@ -318,7 +318,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			'infinite-scroller',
 			'nav',
 			'[role="navigation"]',
-		], n => `${describeEl(n)} links=${n.querySelectorAll(this.linkSelector).length}`, 3);
+		], n => `${describeEl(n)} links=${n.querySelectorAll(this.chatLinkSelector).length}`, 3);
 	}
 
 	/**
@@ -387,7 +387,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 		// active row is the one whose link carries aria-current="page".
 		const legacyActiveRow = document.querySelector('gem-nav-list-item.always-show-hovered-trailing-content');
 		const activeLinkEl = (legacyActiveRow?.querySelector('a')
-			|| document.querySelector(`${this.rowSelector} a[aria-current="page"]`)) as HTMLAnchorElement | null;
+			|| document.querySelector(`${this.chatWrapperSelector} a[aria-current="page"]`)) as HTMLAnchorElement | null;
 
 		const chatId = this.cleanChatId(activeLinkEl?.getAttribute('href')?.split('/').pop() || 
                    window.location.pathname.split('/').pop() || '');

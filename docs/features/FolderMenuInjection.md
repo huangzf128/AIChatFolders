@@ -44,8 +44,8 @@ leaving the native menu.
   and caches the clicked chat's id/title (`currentTargetChat`) at the
   moment the user opens the native menu, since the menu itself carries
   no chat-id in its own markup. Resolution happens in two stages:
-  1. **Primary**: `target.closest(historySelector)` →
-     `target.closest(rowSelector)` → `extractChatIdFromRow()` — the
+  1. **Primary**: `target.closest(leftSideNavSelector)` →
+     `target.closest(chatWrapperSelector)` → `extractChatIdFromRow()` — the
      normal sidebar-row shape shared by all four platforms.
   2. **Fallback**: if the primary lookup finds no chat id (the click
      didn't originate from within the regular sidebar at all),
@@ -56,14 +56,14 @@ leaving the native menu.
 - Each adapter (`ChatGPTAdapter`, `ClaudeAdapter`, `DeepSeekAdapter`,
   `GeminiAdapter`) implements the remaining platform-specific parts:
   - `createMenuItem(trigger?)` — finds the native menu's content
-    container (`itemSelector`) and appends a cloned-style "Add to
+    container (`nativeMenuSelector`) and appends a cloned-style "Add to
     Folder" node, wiring `mouseenter`/`mouseleave` to open/close the
     first cascade level via the shared `showLevelMenu()`. The optional
     `trigger` is the element the user clicked; platforms whose menu is
     rendered *inside* the clicked chat row (ChatGPT since 1.3.6) must
-    resolve the container from it — `trigger.closest(rowSelector)
-    .querySelector(itemSelector)` — because a global
-    `document.querySelector(itemSelector)` only ever returns the first
+    resolve the container from it — `trigger.closest(chatWrapperSelector)
+    .querySelector(nativeMenuSelector)` — because a global
+    `document.querySelector(nativeMenuSelector)` only ever returns the first
     match in document order, which is the hidden menu of the first row.
   - `getChatInfo()` — resolves the final `{ id, title, url }` payload,
     preferring the cached `currentTargetChat` and falling back to
@@ -108,7 +108,7 @@ leaving the native menu.
 - **ClaudeAdapter**: Claude's "Show more" expanded history view
   replaces the main chat panel with a `<table data-cds="Table">`
   listing recent chats, structurally unrelated to the sidebar — the
-  primary `historySelector`/`rowSelector` lookup never matches a click
+  primary `leftSideNavSelector`/`chatWrapperSelector` lookup never matches a click
   there. `resolveFallbackTargetChat()` is overridden to:
   1. Match the click against a row via
      `div.dframe-content-inner table[data-cds="Table"] tr`.
@@ -195,7 +195,7 @@ leaving the native menu.
   match count and node descriptions, used by each adapter's
   `logMenuDiagnostics()` when injection fails).
 - `src/adapters/ChatGPTAdapter.ts` —
-  `itemSelector`, `createMenuItem`, `resolveMenuContainer`, `getChatInfo` per platform; inherits
+  `nativeMenuSelector`, `createMenuItem`, `resolveMenuContainer`, `getChatInfo` per platform; inherits
   the default `closeNativeMenu()` and `resolveFallbackTargetChat()`.
   `createMenuItem(trigger)` resolves the menu container from the clicked
   row rather than the whole document, and installs a `MutationObserver`
@@ -206,7 +206,7 @@ leaving the native menu.
   closing, re-entering an already-injected row makes `createMenuItem()`
   return early at its "item already exists" guard — so the item's
   `mouseenter` handler re-resolves `currentMenuContainer` from the
-  hovered item itself (`button.closest(itemSelector)`) instead of
+  hovered item itself (`button.closest(nativeMenuSelector)`) instead of
   relying on the field assigned at injection time, which would still
   point at whichever row was injected most recently.
   Overrides `insertCascadeMenu()` to mount level 0 as a *sibling* of the
@@ -232,7 +232,7 @@ leaving the native menu.
   tick after the click; the chain stops as soon as the trigger is
   disconnected, so a menu that already closed never gets a late
   injection. A missing native `[role="menuitem"]` retries the same way,
-  since the portal can appear before its items. `historySelector`
+  since the portal can appear before its items. `leftSideNavSelector`
   includes both `#app-shell-sidebar` (wide) and
   `#browser-sidebar-popover` (narrow) so chat-id resolution works in
   either layout.
@@ -240,9 +240,9 @@ leaving the native menu.
   `resolveFallbackTargetChat()` override for the expanded history
   table; inherits the default `closeNativeMenu()`. Its selectors were
   re-keyed in 2026-12 after Claude's Base UI / sidebar rewrite:
-  `historySelector` = `[data-testid="sidebar"]`, `rowSelector` =
+  `leftSideNavSelector` = `[data-testid="sidebar"]`, `chatWrapperSelector` =
   `li.sb-row, li[data-row-key]` (the row wrapper moved from `<div>` to
-  `<li>`, which broke every `closest()` lookup), `itemSelector` =
+  `<li>`, which broke every `closest()` lookup), `nativeMenuSelector` =
   `[role="menu"] div[role="group"]`, and `getRowTitle()` now prefers
   `span[dir="auto"]` (the old `flex-1`/`inline-block` classes are gone).
   Two extra methods handle the new menu lifecycle:
@@ -262,15 +262,15 @@ leaving the native menu.
     menu.
 - `src/adapters/GeminiAdapter.ts` — same base contract, with a handful
   of overrides that exist because of Gemini's 2026-12 React rewrite:
-  - **Selectors re-keyed.** `itemSelector` = `[role="menu"]` (the only
+  - **Selectors re-keyed.** `nativeMenuSelector` = `[role="menu"]` (the only
     hook that survived — `div.mat-mdc-menu-content` and
-    `div.cdk-overlay-container` are both gone), `historySelector` =
-    `nav:has(> div[data-test-id="conversation"])`, `rowSelector` =
-    `div[data-test-id="conversation"]`, `linkSelector` =
+    `div.cdk-overlay-container` are both gone), `leftSideNavSelector` =
+    `nav:has(> div[data-test-id="conversation"])`, `chatWrapperSelector` =
+    `div[data-test-id="conversation"]`, `chatLinkSelector` =
     `a[href*="/app/"]`, and `getRowTitle()` prefers
     `[data-test-id="conversation-title"]` inside the anchor over the
     anchor's whole text.
-  - **`resolveFallbackTargetChat()` override.** The old `closest(rowSelector)`
+  - **`resolveFallbackTargetChat()` override.** The old `closest(chatWrapperSelector)`
     path still works for the normal sidebar shape, but the hook covers
     clicks that did not originate inside it. It is deliberately guarded
     to the row's action-menu trigger only

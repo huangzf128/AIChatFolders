@@ -27,16 +27,16 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
     //   [role="menu"] > div[data-cds-sheet-scroll] > div[role="presentation"]
     //                                               + div[role="group"] > div[role="menuitem"]*
     // Native items live inside the [role="group"], so that's where ours must go.
-    itemSelector = '[role="menu"] div[role="group"]';
+    nativeMenuSelector = '[role="menu"] div[role="group"]';
 	// Claude sidebar row shape (confirmed via inspection):
 	//   DIV[data-testid="sidebar"] > ... > UL > LI.sb-row[data-row-key="chat:<uuid>"]
 	//     > B.sb-dot + A[href="/chat/<uuid>"] > SPAN[dir="auto"]   (title text)
 	//                + BUTTON[aria-haspopup="menu"]              (the "..." trigger)
 	// The row wrapper is an <li> now (was a <div>), and the title span dropped
 	// the old "flex-1 / inline-block" classes in favour of "dir=auto".
-	protected override historySelector = '[data-testid="sidebar"]';
-	protected override rowSelector = 'li.sb-row, li[data-row-key]';
-	protected override linkSelector = 'a[href*="/chat/"]';
+	protected override leftSideNavSelector = '[data-testid="sidebar"]';
+	protected override chatWrapperSelector = 'li.sb-row, li[data-row-key]';
+	protected override chatLinkSelector = 'a[href*="/chat/"]';
 
 	// Collapse AI Answers — see LeftSidebar.ts for the shared mechanics.
 	// DOM shape (confirmed via inspection):
@@ -45,9 +45,9 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 	//     > [data-testid="transcript-row"][data-perf-row="human"]      ← each user turn (siblings)
 	// Anchor goes on the last assistant row; CSS `:has(~ .anchor)` collapses
 	// every assistant row before it. See collapse.ts.
-	protected override collapseContainerSelector = '[data-testid="transcript-sizer"]';
-	protected override collapseTurnSelector = '[data-perf-row="assistant"]';
-	protected override collapseResponseSelector = '[data-perf-row="assistant"]';
+	protected override transcriptContainerSelector = '[data-testid="transcript-sizer"]';
+	protected override transcriptTurnSelector = '[data-perf-row="assistant"]';
+	protected override transcriptResponseSelector = '[data-perf-row="assistant"]';
 
 	constructor() {
         super();
@@ -70,14 +70,14 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 	 * collapses everything before the anchor — see collapse.ts.
 	 */
 	public override collapseOldChats(): void {
-		if (!this.collapseContainerSelector || !this.collapseResponseSelector) return;
-		const container = document.querySelector(this.collapseContainerSelector);
+		if (!this.transcriptContainerSelector || !this.transcriptResponseSelector) return;
+		const container = document.querySelector(this.transcriptContainerSelector);
 		if (!container) return;
 
-		const responses = container.querySelectorAll(`:scope > ${this.collapseResponseSelector}`);
+		const responses = container.querySelectorAll(`:scope > ${this.transcriptResponseSelector}`);
 		if (responses.length === 0) return;
 
-		container.querySelector(`:scope > ${this.collapseResponseSelector}.ai-chat-folder-anchor`)
+		container.querySelector(`:scope > ${this.transcriptResponseSelector}.ai-chat-folder-anchor`)
 			?.classList.remove('ai-chat-folder-anchor');
 
 		responses[responses.length - 1]!.classList.add('ai-chat-folder-anchor');
@@ -100,7 +100,7 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 
 	// Claude's "Show more" expanded history view replaces the main chat panel
 	// with a <table data-cds="DataTable"> listing recent chats — structurally
-	// unrelated to the sidebar, so historySelector/rowSelector never match it.
+	// unrelated to the sidebar, so leftSideNavSelector/chatWrapperSelector never match it.
 	private readonly expandedHistoryRowSelector = 'div.dframe-content-inner table[data-cds="Table"] tr';
 	private readonly expandedHistoryLinkSelector = 'a[href*="/chat/"]';
 
@@ -194,12 +194,12 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 
 	/**
 	 * Dumps what the page actually rendered for the just-opened menu when the
-	 * retry chain gave up, so a stale `itemSelector` (Claude DOM redesign) can
+	 * retry chain gave up, so a stale `nativeMenuSelector` (Claude DOM redesign) can
 	 * be re-keyed from the log instead of guessed.
 	 * @private
 	 */
 	private logMenuDiagnostics(): void {
-		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" never matched within 1.5s`);
+		logDebug(this.platformId, `menu diagnostics — nativeMenuSelector "${this.nativeMenuSelector}" never matched within 1.5s`);
 
 		this.logSelectorProbe('probe', [
 			'[role="menu"]',

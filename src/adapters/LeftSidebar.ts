@@ -13,36 +13,48 @@ import { isDebug, logDebug, describeEl, describeNode, describeAncestors, dumpDom
  */
 export abstract class LeftSidebarAdapter {
     abstract platformId: string;	// Unique identifier string for the target AI platform (e.g., 'gemini', 'chatgpt')
-    abstract itemSelector: string;	// DOM selector string used to target individual chat list items in the native sidebar
+    /**
+     * CSS selector for the native row-action menu CONTAINER into which the
+     * "Add to Folder" entry is injected — not an individual menu item.
+     * Examples: ChatGPT `div[role="menu"]`, DeepSeek `.ds-dropdown-menu`,
+     * Claude `[role="menu"] div[role="group"]`. (Previously named
+     * `itemSelector`, which wrongly suggested it selected menu items.)
+     */
+    abstract nativeMenuSelector: string;
     protected closeTimer: any = null;	// Reference identifier for the delayed menu closure timer mechanism
 
 	// ── Native sidebar row lookup ──────────────────────────────────────────
-	// All four platforms share the same "container → rows → link → chatId"
+	// All four platforms share the same "sidebar → rows → link → chatId"
 	// shape, so the traversal logic lives here once; subclasses only declare
 	// the three selectors below.
 
 	/**
-	* CSS selector for the container(s) holding the native chat list.
+	* CSS selector for the sidebar element(s) that contain the native chat list —
+	* i.e. the whole left navigation panel (Claude's `[data-testid="sidebar"]`,
+	* Gemini's `nav`, ChatGPT's `#app-shell-sidebar`, DeepSeek's scroll area).
+	* Note it is NOT a "history" list — the name it used to carry.
 	* querySelectorAll is used (not querySelector), because some platforms
 	* render multiple independent sections — e.g. Claude's "Starred" and
-	* "Recents" are two separate <ul class="flex flex-col"> elements.
+	* "Recents" are two separate <ul class="flex flex-col"> elements, and
+	* ChatGPT has one panel per viewport width.
 	*/
-	protected abstract historySelector: string;
+	protected abstract leftSideNavSelector: string;
 
 	/**
-	* CSS selector (relative to the container) identifying a single row.
-	* Most platforms wrap the link in a non-anchor element (e.g. 'li', a
-	* custom tag). For platforms where the row IS the anchor itself
-	* (e.g. DeepSeek), set this to the same value as `linkSelector`.
+	* CSS selector (relative to the left side nav) for a single chat row's
+	* wrapper element. Most platforms wrap the link in a non-anchor element
+	* (e.g. 'li', a custom tag). For platforms where the row IS the anchor
+	* itself (e.g. DeepSeek), set this to the same value as `chatLinkSelector`.
 	*/
-	protected abstract rowSelector: string;
+	protected abstract chatWrapperSelector: string;
 
 	/**
-	* CSS selector identifying the chat's anchor link — either the row
-	* itself or a descendant of it. Must match a URL whose LAST path
-	* segment is the chat id (e.g. 'a[href*="/c/"]').
+	* CSS selector for the chat's anchor link — either the row itself or a
+	* descendant of it. MUST match an <a> whose href's LAST path segment is
+	* the chat id (e.g. 'a[href*="/c/"]'), since the id and title are both
+	* read off this element.
 	*/
-	protected abstract linkSelector: string;
+	protected abstract chatLinkSelector: string;
 
 	/**
      * Shared state to temporarily cache the target chat metadata.
@@ -101,26 +113,26 @@ export abstract class LeftSidebarAdapter {
 	protected logSelectorHealth(): void {
 		logDebug(this.platformId, 'selector health:');
 		const entries: [string, string, number][] = [
-			['historySelector', this.historySelector, document.querySelectorAll(this.historySelector).length],
-			['rowSelector', this.rowSelector, document.querySelectorAll(this.rowSelector).length],
-			['linkSelector', this.linkSelector, document.querySelectorAll(this.linkSelector).length],
-			['menuSelector', this.itemSelector, document.querySelectorAll(this.itemSelector).length],
+			['leftSideNavSelector', this.leftSideNavSelector, document.querySelectorAll(this.leftSideNavSelector).length],
+			['chatWrapperSelector', this.chatWrapperSelector, document.querySelectorAll(this.chatWrapperSelector).length],
+			['chatLinkSelector', this.chatLinkSelector, document.querySelectorAll(this.chatLinkSelector).length],
+			['nativeMenuSelector', this.nativeMenuSelector, document.querySelectorAll(this.nativeMenuSelector).length],
 		];
 		if (this.scrollContainerSelector) {
 			entries.push(['scrollContainer', this.scrollContainerSelector, document.querySelectorAll(this.scrollContainerSelector).length]);
 		}
-		if (this.collapseContainerSelector) {
-			entries.push(['collapseContainer', this.collapseContainerSelector, document.querySelectorAll(this.collapseContainerSelector).length]);
+		if (this.transcriptContainerSelector) {
+			entries.push(['transcriptContainer', this.transcriptContainerSelector, document.querySelectorAll(this.transcriptContainerSelector).length]);
 		}
-		if (this.collapseTurnSelector) {
-			entries.push(['collapseTurn', this.collapseTurnSelector, document.querySelectorAll(this.collapseTurnSelector).length]);
+		if (this.transcriptTurnSelector) {
+			entries.push(['transcriptTurn', this.transcriptTurnSelector, document.querySelectorAll(this.transcriptTurnSelector).length]);
 		}
-		if (this.collapseResponseSelector) {
-			entries.push(['collapseResponse', this.collapseResponseSelector, document.querySelectorAll(this.collapseResponseSelector).length]);
+		if (this.transcriptResponseSelector) {
+			entries.push(['transcriptResponse', this.transcriptResponseSelector, document.querySelectorAll(this.transcriptResponseSelector).length]);
 		}
 		entries.forEach(([name, sel, count]) => {
 			const state = count > 0 ? 'ok  ' : 'DEAD';
-			const note = name === 'menuSelector' ? '  (0 is expected until a menu opens)' : '';
+			const note = name === 'nativeMenuSelector' ? '  (0 is expected until a menu opens)' : '';
 			logDebug(this.platformId, `  ${state} ${name} '${sel}' count=${count}${note}`);
 		});
 	}
@@ -145,7 +157,7 @@ export abstract class LeftSidebarAdapter {
 
 	/**
 	 * Prints the click target's ancestor chain, deepest first, with each level's
-	 * child count. This is what makes a broken `historySelector`/`rowSelector`
+	 * child count. This is what makes a broken `leftSideNavSelector`/`chatWrapperSelector`
 	 * diagnosable: the row wrapper is the shallowest ancestor owning both the
 	 * chat link and the menu trigger, so it can be picked off this list directly.
 	 * @protected
@@ -187,8 +199,8 @@ export abstract class LeftSidebarAdapter {
 		if (!isDebug()) return;
 		setTimeout(() => {
 			logDebug(this.platformId, `menu snapshot at +${delay}ms:`);
-			this.logLastOpenMenu(this.menuSnapshotSelector);
-			logDebug(this.platformId, `  menuSelector '${this.itemSelector}' matches ${document.querySelectorAll(this.itemSelector).length} node(s)`);
+			this.logLastOpenMenu(this.popupSnapshotSelector);
+			logDebug(this.platformId, `  nativeMenuSelector '${this.nativeMenuSelector}' matches ${document.querySelectorAll(this.nativeMenuSelector).length} node(s)`);
 		}, delay);
 	}
 
@@ -250,31 +262,31 @@ export abstract class LeftSidebarAdapter {
 
 			let chatId = '';
 			// get chat info
-			const historyContainer = target.closest(this.historySelector);	// chat container
-			if (historyContainer) {
-				const chatRow = target.closest(this.rowSelector) as HTMLElement | null;
-				logDebug(this.platformId, 'history matched', describeEl(historyContainer), 'row:', describeEl(chatRow));
+			const sidebarContainer = target.closest(this.leftSideNavSelector);	// left nav panel
+			if (sidebarContainer) {
+				const chatRow = target.closest(this.chatWrapperSelector) as HTMLElement | null;
+				logDebug(this.platformId, 'sidebar matched', describeEl(sidebarContainer), 'row:', describeEl(chatRow));
 				if (chatRow) {
 					chatId = this.extractChatIdFromRow(chatRow);
 					if (chatId) {
-						const linkEl = (chatRow.matches(this.linkSelector) ? chatRow : chatRow.querySelector(this.linkSelector)) as HTMLElement | null;
+						const linkEl = (chatRow.matches(this.chatLinkSelector) ? chatRow : chatRow.querySelector(this.chatLinkSelector)) as HTMLElement | null;
 						const title = this.getRowTitle(linkEl);
 						this.currentTargetChat = { id: chatId, title };
 						logDebug(this.platformId, 'resolved target chat', this.currentTargetChat);
 					} else {
-						logDebug(this.platformId, `rowSelector '${this.rowSelector}' matched, but linkSelector '${this.linkSelector}' found no chat id in it`);
+						logDebug(this.platformId, `chatWrapperSelector '${this.chatWrapperSelector}' matched, but chatLinkSelector '${this.chatLinkSelector}' found no chat id in it`);
 						this.logDomTree('row', chatRow, 3);
 					}
 				} else {
-					logDebug(this.platformId, `rowSelector '${this.rowSelector}' did NOT match inside the history container`);
+					logDebug(this.platformId, `chatWrapperSelector '${this.chatWrapperSelector}' did NOT match inside the sidebar`);
 					this.logAncestors(target);
 				}
 			} else if (menuTrigger) {
-				logDebug(this.platformId, `historySelector '${this.historySelector}' did NOT match the click path`);
+				logDebug(this.platformId, `leftSideNavSelector '${this.leftSideNavSelector}' did NOT match the click path`);
 				logDebug(this.platformId, '  selector counts in document:', {
-					historyContainers: document.querySelectorAll(this.historySelector).length,
-					rows: document.querySelectorAll(this.rowSelector).length,
-					links: document.querySelectorAll(this.linkSelector).length,
+					sidebarContainers: document.querySelectorAll(this.leftSideNavSelector).length,
+					rows: document.querySelectorAll(this.chatWrapperSelector).length,
+					links: document.querySelectorAll(this.chatLinkSelector).length,
 				});
 				this.logAncestors(target);
 			}
@@ -314,7 +326,7 @@ export abstract class LeftSidebarAdapter {
 
 	/**
 	 * Secondary resolution hook, tried only when the primary
-	 * historySelector/rowSelector/linkSelector lookup above failed to resolve
+	 * leftSideNavSelector/chatWrapperSelector/chatLinkSelector lookup above failed to resolve
 	 * a chat id — i.e. the click didn't originate from within the regular
 	 * sidebar at all. Lets a platform recognize an alternate native DOM shape
 	 * that carries chat rows elsewhere on the page.
@@ -574,7 +586,7 @@ export abstract class LeftSidebarAdapter {
 	 * target row hasn't rendered yet (lazy/virtualized list) — scrolling this
 	 * element forces more rows to load before retrying the lookup.
 	 *
-	 * Intentionally separate from `historySelector`: on some platforms the
+	 * Intentionally separate from `leftSideNavSelector`: on some platforms the
 	 * element rows are searched in is not the element that actually scrolls
 	 * (e.g. ChatGPT, Gemini). Leave as `null` (default) to skip the
 	 * scroll-and-retry fallback entirely (e.g. Claude, whose current sidebar
@@ -590,13 +602,13 @@ export abstract class LeftSidebarAdapter {
 	 * `.ds-dropdown-menu`). Diagnostics only — never used for injection.
 	 * @protected
 	 */
-	protected menuSnapshotSelector = '[role="menu"], [role="dialog"]';
+	protected popupSnapshotSelector = '[role="menu"], [role="dialog"]';
 
 	/**
 	 * Resolves the actual scrollable element used by the scroll-and-retry
 	 * fallback. Default: query `scrollContainerSelector` against the whole
 	 * document. Override when the scrollable element can't be found this way
-	 * — e.g. DeepSeek's `historySelector` matches both an outer wrapper and,
+	 * — e.g. DeepSeek's `leftSideNavSelector` matches both an outer wrapper and,
 	 * nested inside it, an inner element with the same classes; only that
 	 * inner element is actually scrollable, so it must be looked up relative
 	 * to `container` rather than via a standalone document-level selector.
@@ -622,8 +634,8 @@ export abstract class LeftSidebarAdapter {
 	 */
 	async smoothNavigate(chatId: string, fallbackUrl: string): Promise<void> {
 		const targetUrl = this.resolveChatUrl(chatId);
-		const container = document.querySelector(this.historySelector) as HTMLElement | null;
-		const SELECTOR = `${this.linkSelector}[href*="/${chatId}"]`;
+		const container = document.querySelector(this.leftSideNavSelector) as HTMLElement | null;
+		const SELECTOR = `${this.chatLinkSelector}[href*="/${chatId}"]`;
 		const tryClick = (): boolean => {
 			const nativeLink = container?.querySelector(SELECTOR) as HTMLAnchorElement | null;
 			if (nativeLink) {
@@ -651,10 +663,10 @@ export abstract class LeftSidebarAdapter {
 
 	/** Returns every chat row currently rendered in the native sidebar, paired with its chat id. */
 	public getChatRows(): { chatId: string; row: HTMLElement }[] {
-		const containers = document.querySelectorAll<HTMLElement>(this.historySelector);
+		const containers = document.querySelectorAll<HTMLElement>(this.leftSideNavSelector);
 		const result: { chatId: string; row: HTMLElement }[] = [];
 		containers.forEach(container => {
-			container.querySelectorAll<HTMLElement>(this.rowSelector).forEach(row => {
+			container.querySelectorAll<HTMLElement>(this.chatWrapperSelector).forEach(row => {
 				const chatId = this.extractChatIdFromRow(row);
 				if (chatId) result.push({ chatId, row });
 			});
@@ -669,7 +681,7 @@ export abstract class LeftSidebarAdapter {
 
 	/** Extracts the chat id from a row's anchor link (which may be the row itself). */
 	protected extractChatIdFromRow(row: HTMLElement): string {
-		const link = (row.matches(this.linkSelector) ? row : row.querySelector(this.linkSelector)) as HTMLAnchorElement | null;
+		const link = (row.matches(this.chatLinkSelector) ? row : row.querySelector(this.chatLinkSelector)) as HTMLAnchorElement | null;
 
 		const rawId = link?.getAttribute('href')?.split('/').pop() || '';
 		// Strip query string / fragment — some platforms (e.g. Gemini) append
@@ -695,13 +707,18 @@ export abstract class LeftSidebarAdapter {
 	// the anchor marker once per click of the sidebar "collapse" button, and
 	// (b) toggles an explicit per-turn override class on individual clicks.
 	// Left null (default) on platforms that haven't implemented this yet.
+	//
+	// Naming: "transcript" = the whole rendered conversation in the main panel.
+	// (Previously `collapseContainerSelector` / `collapseTurnSelector` /
+	// `collapseResponseSelector`, which described the feature rather than the
+	// DOM node each one points at.)
 
-	/** CSS selector for the scrollable container holding every conversation turn. */
-	protected collapseContainerSelector: string | null = null;
-	/** CSS selector (relative to collapseContainerSelector's direct children) for one turn wrapper. */
-	protected collapseTurnSelector: string | null = null;
+	/** CSS selector for the scrollable container holding the entire conversation (every turn). */
+	protected transcriptContainerSelector: string | null = null;
+	/** CSS selector (relative to transcriptContainerSelector's direct children) for one turn wrapper. */
+	protected transcriptTurnSelector: string | null = null;
 	/** CSS selector (descendant of a turn) for the actual collapsible AI response element. */
-	protected collapseResponseSelector: string | null = null;
+	protected transcriptResponseSelector: string | null = null;
 
 	/**
 	 * One-shot action bound to the sidebar's "collapse" button: moves the
@@ -713,16 +730,16 @@ export abstract class LeftSidebarAdapter {
 	 * No-op on platforms where the three selectors above aren't set.
 	 */
 	public collapseOldChats(): void {
-		if (!this.collapseContainerSelector || !this.collapseTurnSelector) return;
-		const scroller = document.querySelector(this.collapseContainerSelector);
+		if (!this.transcriptContainerSelector || !this.transcriptTurnSelector) return;
+		const scroller = document.querySelector(this.transcriptContainerSelector);
 		if (!scroller) return;
 
-		const turns = scroller.querySelectorAll(`:scope > ${this.collapseTurnSelector}`);
+		const turns = scroller.querySelectorAll(`:scope > ${this.transcriptTurnSelector}`);
 		if (turns.length === 0) return;
 
 		// Remove the anchor from wherever it currently sits before re-adding it
 		scroller
-			.querySelector(`:scope > ${this.collapseTurnSelector}.ai-chat-folder-anchor`)
+			.querySelector(`:scope > ${this.transcriptTurnSelector}.ai-chat-folder-anchor`)
 			?.classList.remove('ai-chat-folder-anchor');
 
 		turns[turns.length - 1]!.classList.add('ai-chat-folder-anchor');
@@ -731,13 +748,13 @@ export abstract class LeftSidebarAdapter {
 	/**
 	 * Delegated click listener toggling collapse/expand on an individual AI
 	 * response. Shared across platforms since the logic only depends on
-	 * `collapseResponseSelector` — call once from a platform's `init()` if
+	 * `transcriptResponseSelector` — call once from a platform's `init()` if
 	 * that platform supports turn-collapsing.
 	 * @protected
 	 */
 	protected initCollapseClickListener(): void {
-		if (!this.collapseResponseSelector) return;
-		const responseSelector = this.collapseResponseSelector;
+		if (!this.transcriptResponseSelector) return;
+		const responseSelector = this.transcriptResponseSelector;
 
 		document.body.addEventListener('click', (e) => {
 			const target = e.target as HTMLElement;

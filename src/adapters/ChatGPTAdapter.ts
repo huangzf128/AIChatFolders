@@ -10,8 +10,8 @@ import { FolderManager } from '../models/FolderManager';
 
 export class ChatGPTAdapter extends LeftSidebarAdapter {
     platformId = 'chatgpt';
-    // Target selector for ChatGPT's native popover action menu
-    itemSelector = 'div[role="menu"]';
+    // Container of ChatGPT's native popover action menu (the node our entry is appended to).
+    nativeMenuSelector = 'div[role="menu"]';
 	// The native menu container the current "Add to Folder" item lives in.
 	// The cascade menu is inserted as its sibling so it shares the exact same
 	// ancestor chain (and therefore the same clipping / stacking context) as
@@ -20,14 +20,14 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	// Which fallback resolved the container: row | aria-controls | global | none.
 	private lastMenuSource = 'none';
 	private cascadeHost: HTMLElement | null = null;
-	protected override historySelector = '#app-shell-sidebar, #browser-sidebar-popover';
+	protected override leftSideNavSelector = '#app-shell-sidebar, #browser-sidebar-popover';
 	protected override scrollContainerSelector = 'div[data-app-action-sidebar-scroll]';
-	protected override rowSelector = 'div[role="listitem"]';
-	protected override linkSelector = 'a[href*="/c/"]';
+	protected override chatWrapperSelector = 'div[role="listitem"]';
+	protected override chatLinkSelector = 'a[href*="/c/"]';
 
-	protected override collapseContainerSelector = 'div[data-app-shell-active-page="true"] div[data-chatgpt-conversation-selection-target]';
-	protected override collapseTurnSelector = 'div[data-chatgpt-search-unit-key$=":user"]';
-	protected override collapseResponseSelector = 'div[data-chatgpt-search-unit-key$=":assistant"]';
+	protected override transcriptContainerSelector = 'div[data-app-shell-active-page="true"] div[data-chatgpt-conversation-selection-target]';
+	protected override transcriptTurnSelector = 'div[data-chatgpt-search-unit-key$=":user"]';
+	protected override transcriptResponseSelector = 'div[data-chatgpt-search-unit-key$=":assistant"]';
 
 	constructor() {
         super();
@@ -77,7 +77,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 
 		container.classList.add('ai-chat-folder-anchor');
 
-		const assistants = container.querySelectorAll(this.collapseResponseSelector!);
+		const assistants = container.querySelectorAll(this.transcriptResponseSelector!);
 		const lastAssistant = assistants[assistants.length - 1];
 		if (lastAssistant) {
 			lastAssistant.classList.add('ai-chat-folder-collapsed');
@@ -88,7 +88,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 
 		// ChatGPT renders the row action menu in a Radix portal outside the chat row,
 		// so a row-scoped querySelector no longer finds it. See resolveMenuContainer.
-		const row = trigger?.closest<HTMLElement>(this.rowSelector) ?? null;
+		const row = trigger?.closest<HTMLElement>(this.chatWrapperSelector) ?? null;
 		const menuContainer = this.resolveMenuContainer(row, trigger);
 		const existing = menuContainer?.querySelector('.aichat-folder-menu-item') ?? null;
 		const originalItem = menuContainer?.querySelector('[role="menuitem"]') ?? null;
@@ -161,7 +161,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 			// It would still point at the last *other* row we injected into, and the
 			// cascade would be appended into that hidden menu instead of this one.
 			this.currentMenuContainer =
-				button.closest<HTMLElement>(this.itemSelector) ?? menuContainer;
+				button.closest<HTMLElement>(this.nativeMenuSelector) ?? menuContainer;
 
 			const rect = button.getBoundingClientRect();
 			const folders = await FolderManager.getFolders();
@@ -215,7 +215,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 		const isUsable = (el: HTMLElement | null): el is HTMLElement =>
 			!!el && el.isConnected && el.getClientRects().length > 0;
 
-		const inlineMenu = row?.querySelector<HTMLElement>(this.itemSelector) ?? null;
+		const inlineMenu = row?.querySelector<HTMLElement>(this.nativeMenuSelector) ?? null;
 		if (isUsable(inlineMenu)) {
 			this.lastMenuSource = 'row';
 			return inlineMenu;
@@ -228,7 +228,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 			return controlledMenu;
 		}
 
-		const globalMenus = Array.from(document.querySelectorAll<HTMLElement>(this.itemSelector));
+		const globalMenus = Array.from(document.querySelectorAll<HTMLElement>(this.nativeMenuSelector));
 		const globalMenu = globalMenus.find((el) => isUsable(el)) ?? null;
 		if (globalMenu) {
 			this.lastMenuSource = 'global';
@@ -241,12 +241,12 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 
 	/**
 	 * Dumps what the page actually rendered for the just-opened menu when the
-	 * retry chain gave up, so a stale `itemSelector` (ChatGPT DOM redesign) can
+	 * retry chain gave up, so a stale `nativeMenuSelector` (ChatGPT DOM redesign) can
 	 * be re-keyed from the log instead of guessed.
 	 * @private
 	 */
 	private logMenuDiagnostics(): void {
-		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" never yielded a usable container + [role="menuitem"]`);
+		logDebug(this.platformId, `menu diagnostics — nativeMenuSelector "${this.nativeMenuSelector}" never yielded a usable container + [role="menuitem"]`);
 
 		this.logSelectorProbe('probe', [
 			'[role="menu"]',

@@ -16,18 +16,20 @@ Adds an eye-icon toggle in the right panel footer that hides/shows native sideba
   adapter reimplementing it. Every platform shares the same
   container → rows → link → chatId traversal, so the shared implementation
   lives in the base class, and each adapter only declares three selectors:
-  - `historySelector` — CSS selector for the native list container(s).
+  - `leftSideNavSelector` — CSS selector for the left navigation panel that
+    holds the native chat list (the old name `historySelector` was
+    misleading: it points at the whole sidebar, not a "history" list).
     `querySelectorAll` is used rather than `querySelector`, since some
     platforms render more than one independent section (e.g. Claude's
     "Starred" and "Recents" are two separate `<ul class="flex flex-col">`
     elements).
-  - `rowSelector` — CSS selector (relative to the container) identifying a
-    single row. For platforms where the row wraps the link in a non-anchor
-    element (Gemini, ChatGPT, Claude), this is the wrapper. For DeepSeek,
-    where the row *is* the anchor itself, `rowSelector` is set equal to
-    `linkSelector`.
-  - `linkSelector` — CSS selector identifying the chat's anchor link, whose
-    URL's last path segment is the chat id.
+  - `chatWrapperSelector` — CSS selector (relative to the sidebar)
+    identifying a single chat row. For platforms where the row wraps the
+    link in a non-anchor element (Gemini, ChatGPT, Claude), this is the
+    wrapper. For DeepSeek, where the row *is* the anchor itself,
+    `chatWrapperSelector` is set equal to `chatLinkSelector`.
+  - `chatLinkSelector` — CSS selector identifying the chat's anchor
+    link, whose URL's last path segment is the chat id.
 - `getChatRows()` and `getChatRowById(id)` are concrete (non-abstract)
   methods on `LeftSidebarAdapter`; they are no longer per-platform virtual
   methods, since the traversal logic itself doesn't vary by platform —
@@ -53,8 +55,8 @@ Adds an eye-icon toggle in the right panel footer that hides/shows native sideba
 - `src/adapters/LeftSidebar.ts` — shared `getChatRows`/`getChatRowById`
   implementation and the three abstract selector properties.
 - `src/adapters/GeminiAdapter.ts`, `ChatGPTAdapter.ts`, `ClaudeAdapter.ts`,
-  `DeepSeekAdapter.ts` — per-platform `historySelector`/`rowSelector`/
-  `linkSelector` values.
+  `DeepSeekAdapter.ts` — per-platform `leftSideNavSelector`/`chatWrapperSelector`/
+  `chatLinkSelector` values.
 - `src/components/RightSidebar.ts` — toggle UI, hide/show pass, and the
   `MutationObserver` that keeps hidden state in sync with lazy rendering.
 - `src/models/FolderManager.ts` — persists the `hideChat` setting.
@@ -63,8 +65,8 @@ Adds an eye-icon toggle in the right panel footer that hides/shows native sideba
 - DeepSeek's row is the anchor element itself rather than a separate row
   wrapper; if DeepSeek's DOM changes such that hover-only controls (e.g. the
   row's action menu button) render outside the `<a>`, hiding the row would
-  leave those controls visible. Re-verify `linkSelector`/`rowSelector` if
-  DeepSeek's markup changes.
+  leave those controls visible. Re-verify `chatLinkSelector`/
+  `chatWrapperSelector` if DeepSeek's markup changes.
 
 ## Revision History
 | Date | Commit | Description |

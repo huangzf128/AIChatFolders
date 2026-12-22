@@ -9,15 +9,16 @@ import { ICONS } from '../ui/icons';
 
 export class DeepSeekAdapter extends LeftSidebarAdapter {
     platformId = 'deepseek';
-    // Selector for DeepSeek's chat list container or action dropdown menu
-    itemSelector = '.ds-floating-position-wrapper .ds-dropdown-menu'; 
-	protected override historySelector = 'div.ds-scroll-area.ds-scroll-area--show-on-focus-within';
-	protected override scrollContainerSelector = this.historySelector;
-	protected override rowSelector = 'a[href*="/a/chat/s/"]';
-	protected override linkSelector = 'a[href*="/a/chat/s/"]';
+    // Selector for DeepSeek's row-action dropdown menu container (the native
+    // menu our "Add to Folder" entry is injected into) — not the chat list.
+    nativeMenuSelector = '.ds-floating-position-wrapper .ds-dropdown-menu'; 
+	protected override leftSideNavSelector = 'div.ds-scroll-area.ds-scroll-area--show-on-focus-within';
+	protected override scrollContainerSelector = this.leftSideNavSelector;
+	protected override chatWrapperSelector = 'a[href*="/a/chat/s/"]';
+	protected override chatLinkSelector = 'a[href*="/a/chat/s/"]';
 	// DeepSeek's dropdown is not exposed as [role="menu"], so the generic
 	// popup snapshot has to be told what to look for.
-	protected override menuSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"]';
+	protected override popupSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"]';
 
 	constructor() {
         super();
@@ -34,7 +35,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 	}
 
 	protected createMenuItem(): void {
-        const menuContainer = document.querySelector(this.itemSelector);
+        const menuContainer = document.querySelector(this.nativeMenuSelector);
         if (!menuContainer) {
 			this.logMenuDiagnostics();
 			return;
@@ -65,12 +66,12 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 
 	/**
 	 * Dumps what the page actually rendered for the just-opened dropdown when
-	 * `itemSelector` missed, so a stale selector (DeepSeek DOM redesign) can be
+	 * `nativeMenuSelector` missed, so a stale selector (DeepSeek DOM redesign) can be
 	 * re-keyed from the log instead of guessed.
 	 * @private
 	 */
 	private logMenuDiagnostics(): void {
-		logDebug(this.platformId, `menu diagnostics — itemSelector "${this.itemSelector}" matched nothing`);
+		logDebug(this.platformId, `menu diagnostics — nativeMenuSelector "${this.nativeMenuSelector}" matched nothing`);
 
 		this.logSelectorProbe('probe', [
 			'.ds-dropdown-menu',
@@ -80,7 +81,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			'[class*="dropdown"]',
 		], describeEl, 5);
 
-		this.logLastOpenMenu(this.menuSnapshotSelector);
+		this.logLastOpenMenu(this.popupSnapshotSelector);
 	}
 
     /**
@@ -116,14 +117,14 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
     }
 
 	/**
-	 * `historySelector` matches both an outer wrapper and, nested inside it,
+	 * `leftSideNavSelector` matches both an outer wrapper and, nested inside it,
 	 * an inner element sharing the same classes — only that inner element is
 	 * actually scrollable, so it's looked up relative to `container`.
 	 * @protected
 	 * @override
 	 */
 	protected override resolveScrollContainer(container: HTMLElement | null): HTMLElement | null {
-		return (container?.querySelector(this.historySelector) as HTMLElement | null) ?? null;
+		return (container?.querySelector(this.leftSideNavSelector) as HTMLElement | null) ?? null;
 	}
 
 	/**
