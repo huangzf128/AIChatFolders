@@ -5,7 +5,7 @@
 // own network calls. This mirrors claude-main-bridge.ts's reasoning for the
 // same "world": "MAIN" requirement.
 
-import { logDebug, logWarn } from '../utils/logger';
+import { isDebug, logDebug, logWarn } from '../utils/logger';
 
 /**
  * GraphQL endpoint Gemini uses for conversation mutations.
@@ -241,7 +241,7 @@ function handleGraphqlBody(url: string, bodyText: string, responseText: Promise<
 	try {
 		payload = JSON.parse(bodyText);
 	} catch {
-		logDebug('bridge:graphql', 'non-JSON body on executeQuery', bodyText.slice(0, 300));
+		if (isDebug()) logDebug('bridge:graphql', 'non-JSON body on executeQuery', bodyText.slice(0, 300));
 		return;
 	}
 

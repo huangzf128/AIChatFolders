@@ -3,7 +3,7 @@
  * @description Implementation for Google Gemini with native menu injection.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, describeEl } from '../utils/logger';
+import { isDebug, logDebug, describeEl, describeNode } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 
 export class GeminiAdapter extends LeftSidebarAdapter {
@@ -45,7 +45,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	}
 
 	protected createMenuItem(trigger?: HTMLElement): void {
-		if (trigger) {
+		if (trigger && isDebug()) {
 			const row = trigger.closest(this.chatWrapperSelector);
 			const controlsEl = trigger.closest('[aria-controls]');
 			logDebug(
@@ -66,19 +66,21 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			return;
 		}
 		if (menuContainer.querySelector('.aichat-folder-menu-item')) {
-			logDebug(this.platformId, 'createMenuItem: item already present ->', describeEl(menuContainer));
+			if (isDebug()) logDebug(this.platformId, 'createMenuItem: item already present ->', describeEl(menuContainer));
 			return;
 		}
-		logDebug(
-			this.platformId,
-			'createMenuItem: injecting into', describeEl(menuContainer),
-			'parent:', describeEl(menuContainer.parentElement),
-			'cachedChat:', this.currentTargetChat
-		);
+		if (isDebug()) {
+			logDebug(
+				this.platformId,
+				'createMenuItem: injecting into', describeEl(menuContainer),
+				'parent:', describeEl(menuContainer.parentElement),
+				'cachedChat:', this.currentTargetChat
+			);
+		}
 
         const button = this.buildMenuButton(menuContainer);
         menuContainer.appendChild(button);
-		logDebug(this.platformId, 'createMenuItem: injected, item count in container =', menuContainer.querySelectorAll('.aichat-folder-menu-item').length);
+		if (isDebug()) logDebug(this.platformId, 'createMenuItem: injected, item count in container =', menuContainer.querySelectorAll('.aichat-folder-menu-item').length);
 
         button.addEventListener('mouseenter', async () => {
             this.clearCloseTimer();
@@ -108,7 +110,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	 */
 	private buildMenuButton(menuContainer: HTMLElement): HTMLElement {
 		const nativeItem = this.findNativeMenuItem(menuContainer);
-		if (nativeItem) {
+		if (nativeItem && isDebug()) {
 			logDebug(this.platformId, 'native item reference', describeEl(nativeItem));
 		}
 
@@ -209,7 +211,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			? candidates.find(menu => (menu.getAttribute('aria-label') || '').includes(expectedLabel))
 			: undefined;
 		const chosen = matching ?? candidates[candidates.length - 1]!;
-		if (candidates.length > 1) {
+		if (candidates.length > 1 && isDebug()) {
 			logDebug(this.platformId, `resolveMenuContainer: ${candidates.length} visible menus, chose`, describeEl(chosen));
 		}
 		return chosen;
@@ -233,7 +235,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			'.mat-mdc-menu-panel',
 			'[role="listbox"]',
 			'[class*="menu"]',
-		], describeEl, 5);
+		], describeNode, 5);
 
 		this.logLastOpenMenu();
 	}
@@ -271,14 +273,14 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 		const rawId = link?.getAttribute('href')?.split('/').pop() || '';
 		const id = this.cleanChatId(rawId);
 		if (!id) {
-			logDebug(this.platformId, 'fallback: row found but its link carries no chat id', describeEl(row));
+			if (isDebug()) logDebug(this.platformId, 'fallback: row found but its link carries no chat id', describeEl(row));
 			return null;
 		}
 
 		// Title: the row's own link text first; the trigger's aria-label is a
 		// reliable second source on Gemini ("「<chat title>」に関するその他の…").
 		const title = this.getRowTitle(link) || this.extractTitleFromAriaLabel(target) || document.title;
-		logDebug(this.platformId, 'fallback: resolved row', describeEl(row), { id, title });
+		if (isDebug()) logDebug(this.platformId, 'fallback: resolved row', describeEl(row), { id, title });
 		return { id, title };
 	}
 
@@ -307,6 +309,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	 * @private
 	 */
 	private logSidebarDiagnostics(target: HTMLElement): void {
+		if (!isDebug()) return;
 		logDebug(this.platformId, 'sidebar diagnostics: trigger', describeEl(target));
 
 		this.logSelectorProbe('container probe', [
@@ -317,7 +320,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 			'infinite-scroller',
 			'nav',
 			'[role="navigation"]',
-		], n => `${describeEl(n)} links=${n.querySelectorAll(this.chatLinkSelector).length}`, 3);
+		], n => `${describeNode(n)} links=${n.querySelectorAll(this.chatLinkSelector).length}`, 3);
 	}
 
 	/**
@@ -396,7 +399,7 @@ export class GeminiAdapter extends LeftSidebarAdapter {
                   activeLinkEl?.textContent?.trim() ||
                   document.title;
 
-		logDebug(this.platformId, 'getChatInfo fallback', { anchor: describeEl(activeLinkEl), chatId, title });
+		if (isDebug()) logDebug(this.platformId, 'getChatInfo fallback', { anchor: describeEl(activeLinkEl), chatId, title });
 		return { id: chatId, title: title, url: window.location.href };
 	}
 

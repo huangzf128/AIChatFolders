@@ -3,7 +3,7 @@
  * @description Implementation for Anthropic Claude with native menu injection and SPA smooth navigation.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, logWarn, describeEl } from '../utils/logger';
+import { isDebug, logDebug, logWarn, describeEl, describeNode } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 import { ICONS } from '../ui/icons';
 
@@ -180,14 +180,14 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 		}
 
 		if (menuContainer.querySelector('.aichat-folder-menu-item')) {
-			logDebug(this.platformId, 'menu item already present ->', describeEl(menuContainer));
+			if (isDebug()) logDebug(this.platformId, 'menu item already present ->', describeEl(menuContainer));
 			return;
 		}
 		// Outline the resolved container before injecting: this is the one place
 		// the real menu shape is observable, so a later redesign shows up as a
 		// readable tree instead of a silent no-op.
-		this.logDomTree('menu', menuContainer, 3);
-		logDebug(this.platformId, 'injecting into', describeEl(menuContainer), 'cachedChat:', this.currentTargetChat);
+		this.logDomTree('menu', menuContainer, 5);
+		if (isDebug()) logDebug(this.platformId, 'injecting into', describeEl(menuContainer), 'cachedChat:', this.currentTargetChat);
 		this.injectMenuButton(menuContainer);
 	}
 
@@ -207,7 +207,7 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 			'[data-cds-sheet-scroll]',
 			'[role="presentation"]',
 			'[class*="menu"]',
-		], describeEl, 5);
+		], describeNode, 5);
 
 		// If a menu did mount but the structural lookup missed it, print its actual
 		// shape so the container path can be corrected from the log alone.

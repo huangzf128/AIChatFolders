@@ -60,5 +60,52 @@ click rather than in `init()`: at init the SPA's sidebar is usually still
 rendering, so every selector reads as `DEAD` and the report cannot tell "not
 rendered yet" from "no longer matches". When the chat-row selector still matches,
 one row is outlined too, so the link, the action button and the row wrapper can
-all be read off a single dump; the native menu is never outlined, since it does
-not exist until opened and one menu subtree is too large to paste into a report.
+all be read off a single dump; when it no longer matches, the sidebar container
+is outlined instead (depth 2), so the row-level siblings are still visible — the
+one situation the snapshot exists for is also the one where the row outline
+cannot run. The native menu is never outlined here, since it does not exist until
+opened and one menu subtree is too large to paste into a report.
+
+Two node formatters exist and the choice matters:
+
+* `describeEl()` — curated attribute whitelist (`role`, `aria-*`,
+  `data-test-id`, `data-testid`), at most six class names. Short and readable,
+  but it hides a `data-*` key that was *renamed*, which is the usual symptom of
+  a redesign.
+* `describeNode()` — every attribute except `style`, at most four class names.
+  Used by every tree dump and by `logSelectorProbe()`'s default formatter, since
+  both only run when a selector already missed.
+
+Clip lengths are set for readability rather than for compactness: attribute
+values keep 80 characters (Gemini prefixes row and menu labels with `「…」`,
+and cutting at 40 could remove the only identifying part of the label) and leaf
+text snippets keep 60. Menu outlines default to six levels
+(`logLastOpenMenu()`) because a menu panel → group → item → text chain already
+spends three or four, leaving little room for a redesign's extra wrappers.
+
+#### Guarding a `logDebug()` call site
+
+`logDebug()` returns early when debugging is off, but that check runs *after*
+the caller has evaluated its arguments. `logDebug(tag, describeEl(el))` therefore
+still walks the DOM and formats the string even though the result is discarded.
+So the rule is:
+
+* arguments that are literals or references already in hand (`'init() called'`,
+  `chatId`, `this.currentTargetChat`) — no call-site guard needed, the
+  in-function check is enough;
+* arguments that *compute* something (`describeEl()`, `dumpDomTree()`,
+  `querySelectorAll()`, `.slice()`) — wrap the call in `if (isDebug())`, or move
+  the computation inside the branch when the `if` would otherwise be a one-liner
+  around a large argument list.
+
+The shared helpers on `LeftSidebarAdapter` (`logSelectorHealth()`,
+`logDomTree()`, `logAncestors()`, `logSelectorProbe()`, `logLastOpenMenu()`,
+`scheduleMenuSnapshot()`) already early-return on `isDebug()`, so everything they
+print is covered by that single check.
+
+`logWarn()` and `logError()` are a different category and are deliberately
+**not** gated: they report failures that actually occurred (a token that failed
+to parse, a settings write that failed, a bridge body that failed to clone), not
+diagnostics. They are the original `console.warn` / `console.error` calls from
+before the shared module existed, renamed so the whole extension's output shares
+one filterable prefix.

@@ -4,7 +4,7 @@
  * and custom SPA (Single Page Application) navigation logic.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, logWarn, describeEl } from '../utils/logger';
+import { logDebug, logWarn, describeNode } from '../utils/logger';
 import { ICONS } from '../ui/icons';
 import { FolderManager } from '../models/FolderManager';
 
@@ -253,7 +253,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 			'[role="dialog"]',
 			'[data-radix-popper-content-wrapper]',
 			'[class*="menu"]',
-		], describeEl, 5);
+		], describeNode, 5);
 
 		this.logLastOpenMenu();
 	}

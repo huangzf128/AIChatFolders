@@ -16,7 +16,7 @@
  */
 
 /** Master switch for all diagnostic output. Set to `true` and rebuild to debug. */
-export const ISDEBUG = true;
+export const ISDEBUG = false;
 
 const LOG_PREFIX = '[AIChatFolders';
 
@@ -25,7 +25,16 @@ export function isDebug(): boolean {
 	return ISDEBUG;
 }
 
-/** Diagnostic output, printed only while `ISDEBUG` is on. */
+/**
+ * Diagnostic output, printed only while `ISDEBUG` is on.
+ *
+ * Note: the guard below only stops the printing. Arguments are evaluated by the
+ * caller *before* this function is entered, so a call site that computes a
+ * `describeEl()` / `dumpDomTree()` / `querySelectorAll()` result must wrap the
+ * call in `if (isDebug())` itself, otherwise that work happens even when
+ * debugging is off. Plain literals and already-existing references need no
+ * call-site guard.
+ */
 export function logDebug(tag: string, ...args: unknown[]): void {
 	if (!isDebug()) return;
 	console.log(`${LOG_PREFIX}:${tag}]`, ...args);
@@ -58,15 +67,20 @@ export function describeEl(el: Element | null): string {
 		.map(name => {
 			const value = el.getAttribute(name);
 			if (!value) return '';
-			return `${name}="${value.length > 40 ? value.slice(0, 40) + '…' : value}"`;
+			return `${name}="${value.length > 80 ? value.slice(0, 80) + '…' : value}"`;
 		})
 		.filter(Boolean)
 		.join(' ');
 	return `${tag}${id}${classStr}${attrs ? ' ' + attrs : ''}`;
 }
 
-/** Attribute values are clipped to this length inside tree dumps. */
-const ATTR_CLIP = 48;
+/**
+ * Attribute values are clipped to this length inside tree dumps. Generous on
+ * purpose: an `aria-label` carries the row/menu label that identifies which
+ * node is which, and Gemini prefixes the title with `「…」`, so clipping too
+ * early cuts the only part that can be re-keyed against.
+ */
+const ATTR_CLIP = 80;
 
 /**
  * Like `describeEl`, but keeps every attribute except `style`, so a renamed
@@ -100,7 +114,7 @@ export function dumpDomTree(root: Element, maxDepth = 4, maxChildren = 12): stri
 		let text = '';
 		if (kids.length === 0) {
 			const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-			if (t) text = ` "${t.length > 40 ? t.slice(0, 40) + '…' : t}"`;
+			if (t) text = ` "${t.length > 60 ? t.slice(0, 60) + '…' : t}"`;
 		}
 		const more = kids.length > maxChildren ? ` (+${kids.length - maxChildren} more children)` : '';
 		lines.push(`${'  '.repeat(depth)}${describeNode(el)}${text}${more}`);

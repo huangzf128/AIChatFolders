@@ -3,7 +3,7 @@
  * @description Implementation for DeepSeek with native menu injection and SPA smooth navigation.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, logWarn, describeEl } from '../utils/logger';
+import { logDebug, logWarn, describeNode } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 import { ICONS } from '../ui/icons';
 
@@ -78,7 +78,7 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			'[role="menuitem"]',
 			'.ds-floating-position-wrapper',
 			'[class*="dropdown"]',
-		], describeEl, 5);
+		], describeNode, 5);
 
 		this.logLastOpenMenu(this.popupSnapshotSelector);
 	}

@@ -112,6 +112,9 @@ export abstract class LeftSidebarAdapter {
 	 * When `chatWrapperSelector` still matches, the first matching row is outlined as
 	 * well: a single row contains the chat link, the action button and the row wrapper
 	 * itself, i.e. everything the remaining selectors need to be re-keyed against.
+	 * When it no longer matches, the sidebar container is outlined instead (depth 2),
+	 * so the row-level siblings are still visible — otherwise the one situation that
+	 * this table exists to catch would print no DOM at all.
 	 * The native menu is deliberately not outlined here — it does not exist until it
 	 * is opened, and one menu subtree is far too large to paste into a bug report.
 	 * Note: the menu selector legitimately counts 0 while no native menu is open.
@@ -152,6 +155,16 @@ export abstract class LeftSidebarAdapter {
 		const firstRow = document.querySelector(this.chatWrapperSelector);
 		if (firstRow) {
 			this.logDomTree('first chatWrapper', firstRow, 4);
+			return;
+		}
+		// `chatWrapperSelector` is dead — which is precisely the case this table
+		// exists to diagnose, and the row outline above can't run because no row
+		// matched. Fall back to outlining the sidebar itself: depth 2 is enough to
+		// show the row-level siblings (each row wrapper, its link and its trigger)
+		// without dumping every row's whole subtree.
+		const sidebar = document.querySelector(this.leftSideNavSelector);
+		if (sidebar) {
+			this.logDomTree('sidebar (chatWrapperSelector DEAD)', sidebar, 2);
 		}
 	}
 
@@ -197,7 +210,7 @@ export abstract class LeftSidebarAdapter {
 	 * @param selector - What counts as a popup on this platform.
 	 * @param maxDepth - Levels below the popup root to include.
 	 */
-	protected logLastOpenMenu(selector = '[role="menu"], [role="dialog"]', maxDepth = 4): void {
+	protected logLastOpenMenu(selector = '[role="menu"], [role="dialog"]', maxDepth = 6): void {
 		if (!isDebug()) return;
 		const menus = Array.from(document.querySelectorAll<HTMLElement>(selector));
 		if (!menus.length) {
@@ -232,13 +245,16 @@ export abstract class LeftSidebarAdapter {
 	 * @protected
 	 * @param label - Short prefix describing the probe batch (e.g. 'probe').
 	 * @param selectors - Candidate selectors to evaluate.
-	 * @param formatNode - Per-node formatter; defaults to `describeEl`.
+	 * @param formatNode - Per-node formatter; defaults to `describeNode`, which keeps
+	 * every attribute. A probe only runs when a selector already missed, i.e. exactly
+	 * when the site may have renamed a `data-*` key, and the curated list in
+	 * `describeEl` would hide the very attribute that needs to be found.
 	 * @param limit - Max nodes described per selector.
 	 */
 	protected logSelectorProbe(
 		label: string,
 		selectors: string[],
-		formatNode: (el: HTMLElement) => string = describeEl,
+		formatNode: (el: HTMLElement) => string = describeNode,
 		limit = 3
 	): void {
 		if (!isDebug()) return;
@@ -294,7 +310,7 @@ export abstract class LeftSidebarAdapter {
 			const sidebarContainer = target.closest(this.leftSideNavSelector);	// left nav panel
 			if (sidebarContainer) {
 				const chatRow = target.closest(this.chatWrapperSelector) as HTMLElement | null;
-				logDebug(this.platformId, 'sidebar matched', describeEl(sidebarContainer), 'row:', describeEl(chatRow));
+				if (isDebug()) logDebug(this.platformId, 'sidebar matched', describeEl(sidebarContainer), 'row:', describeEl(chatRow));
 				if (chatRow) {
 					chatId = this.extractChatIdFromRow(chatRow);
 					if (chatId) {
@@ -312,11 +328,13 @@ export abstract class LeftSidebarAdapter {
 				}
 			} else if (menuTrigger) {
 				logDebug(this.platformId, `leftSideNavSelector '${this.leftSideNavSelector}' did NOT match the click path`);
-				logDebug(this.platformId, '  selector counts in document:', {
-					sidebarContainers: document.querySelectorAll(this.leftSideNavSelector).length,
-					rows: document.querySelectorAll(this.chatWrapperSelector).length,
-					links: document.querySelectorAll(this.chatLinkSelector).length,
-				});
+				if (isDebug()) {
+					logDebug(this.platformId, '  selector counts in document:', {
+						sidebarContainers: document.querySelectorAll(this.leftSideNavSelector).length,
+						rows: document.querySelectorAll(this.chatWrapperSelector).length,
+						links: document.querySelectorAll(this.chatLinkSelector).length,
+					});
+				}
 				this.logAncestors(target);
 			}
 

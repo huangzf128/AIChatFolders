@@ -182,7 +182,18 @@ leaving the native menu.
 - `src/utils/logger.ts` — shared diagnostic module. `isDebug()` is the single
   gate, backed by the compile-time constant `ISDEBUG`; `logDebug()` /
   `logWarn()` / `logError()` all emit under the `[AIChatFolders:<tag>]`
-  prefix, and `describeEl()` renders a node as `tag#id.class[attrs]`.
+  prefix, and `describeEl()` renders a node as `tag#id.class[attrs]` while
+  `describeNode()` renders the same shape but keeps every attribute except
+  `style` — the latter is what tree dumps and selector probes use, because they
+  only run after a selector already missed and a renamed `data-*` key is the
+  usual cause.
+  `logDebug()`'s own early return fires *after* its arguments are evaluated,
+  so any call site that passes a computed value (`describeEl()`,
+  `dumpDomTree()`, `querySelectorAll()`, `.slice()`) must guard the call with
+  `if (isDebug())` itself; call sites passing only literals or references
+  already in hand rely on the in-function check. `logWarn()` / `logError()`
+  stay unconditional on purpose — they report failures that actually happened,
+  not diagnostics.
 - `src/adapters/LeftSidebar.ts` — `initClickListener`,
   `resolveFallbackTargetChat` (default no-op), `showLevelMenu`,
   `insertCascadeMenu` (default appends to `document.body`),
@@ -194,10 +205,12 @@ leaving the native menu.
   in `init()`, where the SPA's sidebar is still rendering and every selector
   would read as `DEAD` — plus an outline of the first matching chat row, so
   the link, the action button and the row wrapper can be re-keyed from one
-  dump) and
+  dump; when no row matches, it outlines the sidebar container at depth 2
+  instead, so the row-level siblings are still visible in exactly the case the
+  snapshot exists to catch) and
   `logSelectorProbe()` (per-selector
-  match count and node descriptions, used by each adapter's
-  `logMenuDiagnostics()` when injection fails).
+  match count and node descriptions, defaulting to `describeNode()` so
+  attributes outside `describeEl()`'s whitelist are visible).
 - `src/adapters/ChatGPTAdapter.ts` —
   `nativeMenuSelector`, `createMenuItem`, `resolveMenuContainer`, `getChatInfo` per platform; inherits
   the default `closeNativeMenu()` and `resolveFallbackTargetChat()`.
