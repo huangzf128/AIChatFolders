@@ -44,7 +44,6 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
         const button = document.createElement('div');
         button.className = 'aichat-folder-menu-item ds-dropdown-menu-option ds-dropdown-menu-option--none';
 		button.setAttribute('role', 'menu');
-        // button.style.cssText = 'cursor: pointer; display: flex; align-items: center; padding: 8px 12px;';
         button.innerHTML = `
 			<div class="ds-dropdown-menu-option__icon">${ICONS.GPT_MENU_ADD_FOLDER}</div>
             <div class="ds-dropdown-menu-option__label">Add to Folder</div>

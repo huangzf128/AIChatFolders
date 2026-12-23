@@ -125,6 +125,12 @@ The project follows the **Adapter Pattern** to ensure cross-platform reusability
 | Claude    | Read localStorage keys (`__qk_hint_account_uuid`) or via a MAIN-world bridge.    | Click `a[href*="/chat/"]` natively; fallback to History API.                                   | `[role="menu"] div[role="group"]`                               |
 | DeepSeek  | Read `localStorage.userToken` and call `/api/v0/users/current`.                  | Click `a[href*="/a/chat/s/"]` natively; fallback to History API.                               | `.ds-floating-position-wrapper .ds-dropdown-menu`               |
 
+> **Claude ships two sidebar designs at once.** `ClaudeAdapter` declares each
+> row-level selector twice (`...Old` / `...New`) and `applyDesignProfile()`
+> copies the set matching the design on screen into the fields the base class
+> reads, so navigation, hiding, and menu injection all work on either design
+> without any per-feature branching. The menu container is identical in both.
+
 > **MAIN-world bridges**: Content scripts run in an isolated JS world and
 > cannot observe the page's own `fetch`/XHR calls or React Fiber
 > properties. To work around this, the extension injects a dedicated

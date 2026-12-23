@@ -255,13 +255,20 @@ leaving the native menu.
   either layout.
 - `src/adapters/ClaudeAdapter.ts` — same, plus a
   `resolveFallbackTargetChat()` override for the expanded history
-  table; inherits the default `closeNativeMenu()`. Its selectors were
-  re-keyed in 2026-12 after Claude's Base UI / sidebar rewrite:
-  `leftSideNavSelector` = `[data-testid="sidebar"]`, `chatWrapperSelector` =
-  `li.sb-row, li[data-row-key]` (the row wrapper moved from `<div>` to
-  `<li>`, which broke every `closest()` lookup), `nativeMenuSelector` =
-  `[role="menu"] div[role="group"]`, and `getRowTitle()` now prefers
-  `span[dir="auto"]` (the old `flex-1`/`inline-block` classes are gone).
+  table; inherits the default `closeNativeMenu()`. Claude ships two
+  sidebar designs at once, so every row-level selector is declared twice
+  and `applyDesignProfile()` copies the set matching the design on screen
+  into the fields the base class reads:
+  - **Old design:** `leftSideNavSelector` = `[data-testid="sidebar"]`,
+    `chatWrapperSelector` = `li.sb-row, li[data-row-key]`,
+    `chatLinkSelector` = `a[href*="/chat/"]`, `nativeMenuSelector` =
+    `[role="menu"] div[role="group"]`.
+  - **New design:** `leftSideNavSelector` = `nav[data-drag-side], nav.kf-nav`,
+    `chatWrapperSelector` = `div[data-select-row-key^="chat:"], div[data-pin-row^="chat:"]`
+    (anchored on `chat:` because the same row shape is reused for projects,
+    which would otherwise resolve a project id), `chatLinkSelector` =
+    `a[href*="/chat/"]`. The menu container is unchanged between designs.
+  - `getRowTitle()` prefers `span[dir="auto"]`, which both designs kept.
   Two extra methods handle the new menu lifecycle:
   - `resolveMenuContainer()` — Claude portals its menu to `document.body`
     and only mounts it while open, so a plain global `querySelector` can
@@ -388,6 +395,7 @@ leaving the native menu.
 | 2026-12-22 | `<commit-hash>` | No injection change — added failure diagnostics so the next redesign is diagnosable from the console instead of by hand. Every adapter's `init()` now calls the base-class `logSelectorHealth()`, which prints each selector with its current match count, so a selector that stopped matching is visible at startup rather than discovered click-by-click. Each adapter gained a `logMenuDiagnostics()` that fires when injection fails (Claude's `tryInject()` retry chain exhausting, ChatGPT's Radix portal never resolving, DeepSeek's `itemSelector` matching nothing) and dumps the platform-specific candidate selectors via `logSelectorProbe()`. All of it is gated by the shared compile-time `ISDEBUG` constant in `src/utils/logger.ts` (Gemini's two private probe loops were folded onto the same helper). |
 | 2026-12-22 | `<commit-hash>` | Renamed the four per-adapter selectors to describe the DOM node each one actually targets, since the old names were read as something else (`itemSelector` looked like "menu item" but is the menu *container*). `historySelector` → `leftSideNavSelector` (the whole left navigation panel, not a history list), `rowSelector` → `chatWrapperSelector` (a single chat row's wrapper; DeepSeek sets it equal to `chatLinkSelector` because its row *is* the anchor), `linkSelector` → `chatLinkSelector` (the chat anchor, whose `href` supplies the chat id), `itemSelector` → `nativeMenuSelector` (the native menu container our entry is appended into). No selector values changed and no behaviour changed. |
 | 2026-12-22 | `<commit-hash>` | Superseded the `init()` selector-health snapshot from the first row of this date, which was unusable on SPA platforms: at `document_idle` the sidebar is still rendering, so all seven selectors reported `DEAD` and the output could not distinguish "not rendered yet" from "no longer matches". `logSelectorHealth()` now runs from `initClickListener()` on every click (where the sidebar and transcript are fully mounted) and is no longer called from any adapter's `init()`. When `chatWrapperSelector` still matches, it also outlines the first matching row, so the chat link, the action button and the row wrapper can be re-keyed from one dump. The native menu is deliberately left out of that dump — it does not exist until opened, and a menu subtree is too large to paste into a report; `nativeMenuSelector` legitimately counts 0 at click time because the handler runs before the platform mounts its menu, and the real menu shape still comes from `scheduleMenuSnapshot()`. |
+| 2026-12-23 | — | Fixed "Add to Folder" not injecting on Claude's second sidebar design. The new design re-renders the chat row when its menu opens, remounting every node inside it, so the `click` event arrived after the pressed button had been replaced and carried `target=body` — no chat id, no injection. `initClickListener()` now resolves on `pointerdown` (whose target is still the live button, and which also fires for right-click where no `click` follows), keeps `click` as a keyboard-activation fallback (Enter/Space emit no `pointerdown`), and suppresses the trailing `click` when a pointerdown was seen within the last second so one press is handled once. Every row-level Claude selector is now declared twice (`...Old` / `...New`) and `applyDesignProfile()` copies the matching set into the fields the base class reads — the new design's row wrapper is `div[data-select-row-key^="chat:"]` / `div[data-pin-row^="chat:"]` and its sidebar is `nav[data-drag-side], nav.kf-nav`, while the chat link and the native menu container are unchanged. |
 
 ## TODO
 - [ ] None currently.

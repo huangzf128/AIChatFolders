@@ -28,24 +28,94 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
     //                                               + div[role="group"] > div[role="menuitem"]*
     // Native items live inside the [role="group"], so that's where ours must go.
     nativeMenuSelector = '[role="menu"] div[role="group"]';
-	// Claude sidebar row shape (confirmed via inspection):
+	// ── Dual design ─────────────────────────────────────────────────────────
+	// Claude ships a new sidebar design and keeps the old one behind a toggle,
+	// so both selector sets exist at the same time. Only one set is live in any
+	// given moment, though: `applyDesignProfile()` decides which design is on
+	// screen and copies that set into the three base-class fields, so every
+	// consumer reads a single plain selector and needs no change.
+	//
+	// The old values are also the field defaults on purpose: if no marker is
+	// recognised, behaviour stays exactly what it was before this existed.
+	//
+	// Old design:
 	//   DIV[data-testid="sidebar"] > ... > UL > LI.sb-row[data-row-key="chat:<uuid>"]
 	//     > B.sb-dot + A[href="/chat/<uuid>"] > SPAN[dir="auto"]   (title text)
 	//                + BUTTON[aria-haspopup="menu"]              (the "..." trigger)
-	// The row wrapper is an <li> now (was a <div>), and the title span dropped
-	// the old "flex-1 / inline-block" classes in favour of "dir=auto".
-	protected override leftSideNavSelector = '[data-testid="sidebar"]';
-	protected override chatWrapperSelector = 'li.sb-row, li[data-row-key]';
-	protected override chatLinkSelector = 'a[href*="/chat/"]';
+	private readonly leftSideNavOld = '[data-testid="sidebar"]';
+	private readonly chatWrapperOld = 'li.sb-row, li[data-row-key]';
+	private readonly chatLinkOld = 'a[href*="/chat/"]';
+
+	// New design:
+	//   NAV.kf-nav[data-drag-side][data-in-steps][aria-label="サイドバー"]
+	//     > ... > DIV[role="group"][data-drag-scroller]
+	//       > DIV[data-select-domain="kohlrabi"] > DIV.kf-column
+	//         > DIV.kp-pins > DIV[role="toolbar"][data-pin-list] > DIV.kf-rows
+	//           > DIV[role="presentation"].kp-row[data-select-row-key="chat:<uuid>"][data-pin-row="chat:<uuid>"]
+	//             > DIV.kf-item[data-current="true"] > A[href="/chat/<uuid>"]   (data-rail-row, data-row-main-button)
+	//                 > SPAN.kp-label > SPAN[dir="auto"].kr-name              (title text — unchanged)
+	//             + BUTTON[aria-haspopup="dialog"]                            (icon/colour, NOT the menu)
+	//             + BUTTON[aria-haspopup="menu"]                              (the "..." trigger — unchanged)
+	//
+	// chatLinkNew repeats chatLinkOld verbatim on purpose: the two designs are
+	// independent, so a future change to the new design's link shape must not
+	// require touching the old set.
+	//
+	// The sidebar is matched on two independent new-design-only hooks rather than
+	// one, since both `data-drag-side` and `.kf-nav` read like state flags that
+	// could disappear. `aria-label` is deliberately NOT used: it is localised
+	// ("サイドバー"), so it would break on an English account.
+	private readonly leftSideNavNew: string | null = 'nav[data-drag-side], nav.kf-nav';
+	// Anchored on `chat:` on purpose. The same row shape is reused for projects
+	// (`data-select-row-key="project:<uuid>"`, `data-pin-row="0"`), so an
+	// unanchored `div[data-select-row-key]` would also match project rows and
+	// resolve a project id where a chat id is expected.
+	private readonly chatWrapperNew: string | null = 'div[data-select-row-key^="chat:"], div[data-pin-row^="chat:"]';
+	private readonly chatLinkNew: string | null = 'a[href*="/chat/"]';
+
+	protected override leftSideNavSelector: string = this.leftSideNavOld;
+	protected override chatWrapperSelector: string = this.chatWrapperOld;
+	protected override chatLinkSelector: string = this.chatLinkOld;
+
+	/**
+	 * Picks the selector set matching the design currently on screen.
+	 *
+	 * The marker is `leftSideNavNew`: whichever design is mounted brings its own
+	 * sidebar container, so testing for the new one is enough. Existence — not
+	 * visibility — is the test, on the assumption that the toggle remounts the
+	 * sidebar rather than hiding it. If the old sidebar turns out to stay in the
+	 * DOM while hidden, this has to switch to a visibility check
+	 * (`offsetParent !== null`), or the old set would win forever.
+	 * @protected
+	 * @override
+	 */
+	protected override applyDesignProfile(): void {
+		const isNew = this.leftSideNavNew !== null && document.querySelector(this.leftSideNavNew) !== null;
+		this.leftSideNavSelector = isNew ? this.leftSideNavNew! : this.leftSideNavOld;
+		this.chatWrapperSelector = isNew && this.chatWrapperNew ? this.chatWrapperNew : this.chatWrapperOld;
+		this.chatLinkSelector = isNew && this.chatLinkNew ? this.chatLinkNew : this.chatLinkOld;
+		// The transcript area is picked by its own DOM presence, not by the
+		// sidebar marker: the two designs can coexist in the page, and the
+		// conversation panel may already be shared by both, so reusing the
+		// sidebar verdict would silently point collapse at a missing container.
+		const hasNewTranscript = this.transcriptContainerNew !== null && document.querySelector(this.transcriptContainerNew) !== null;
+		this.transcriptContainerSelector = hasNewTranscript ? this.transcriptContainerNew! : this.transcriptContainerOld;
+	}
 
 	// Collapse AI Answers — see LeftSidebar.ts for the shared mechanics.
-	// DOM shape (confirmed via inspection):
+	// Old design:
 	//   [data-testid="transcript-sizer"]              ← ONE container for the whole conversation
 	//     > [data-testid="transcript-row"][data-perf-row="assistant"]  ← each AI turn (siblings)
 	//     > [data-testid="transcript-row"][data-perf-row="human"]      ← each user turn (siblings)
+	// New design: the container is DIV[role="feed"][data-testid="transcript-list"],
+	// while the turns kept `data-perf-row="assistant"` — so only the container
+	// needs a second value, and the turn/response selectors below are shared by
+	// both designs on purpose.
 	// Anchor goes on the last assistant row; CSS `:has(~ .anchor)` collapses
 	// every assistant row before it. See collapse.ts.
-	protected override transcriptContainerSelector = '[data-testid="transcript-sizer"]';
+	private readonly transcriptContainerOld = '[data-testid="transcript-sizer"]';
+	private readonly transcriptContainerNew: string | null = 'div[data-testid="transcript-list"]';
+	protected override transcriptContainerSelector: string = this.transcriptContainerOld;
 	protected override transcriptTurnSelector = '[data-perf-row="assistant"]';
 	protected override transcriptResponseSelector = '[data-perf-row="assistant"]';
 
@@ -69,17 +139,67 @@ export class ClaudeAdapter extends LeftSidebarAdapter {
 	 * collapses everything before the anchor — see collapse.ts.
 	 */
 	public override collapseOldChats(): void {
+		this.applyDesignProfile();
 		if (!this.transcriptContainerSelector || !this.transcriptResponseSelector) return;
 		const container = document.querySelector(this.transcriptContainerSelector);
-		if (!container) return;
+		if (!container) {
+			this.logTranscriptDiagnostics();
+			return;
+		}
 
-		const responses = container.querySelectorAll(`:scope > ${this.transcriptResponseSelector}`);
-		if (responses.length === 0) return;
+		// Outermost assistant rows inside the container, rather than `:scope >`,
+		// so a new design that inserts a wrapper level still finds them.
+		const responses = Array.from(container.querySelectorAll<HTMLElement>(this.transcriptResponseSelector))
+			.filter(el => !el.parentElement?.closest(this.transcriptResponseSelector));
+		if (responses.length === 0) {
+			this.logTranscriptDiagnostics();
+			return;
+		}
 
-		container.querySelector(`:scope > ${this.transcriptResponseSelector}.ai-chat-folder-anchor`)
-			?.classList.remove('ai-chat-folder-anchor');
+		// The CSS collapses via `:has(~ .ai-chat-folder-anchor)`, which only works
+		// between SIBLINGS. Old design: the rows are already siblings, so the loop
+		// breaks on the first pass and the anchor lands on a row. New design wraps
+		// every turn in its own DIV.shell-turn (children=1 each), so the rows are
+		// cousins — climb until they share a parent, which puts the anchor on the
+		// wrapper level where the sibling rule does apply.
+		let nodes = responses;
+		for (let level = 0; level < 4 && nodes.length > 1; level++) {
+			const parent = nodes[0]!.parentElement;
+			if (nodes.every(n => n.parentElement === parent)) break;
+			nodes = Array.from(new Set(nodes.map(n => n.parentElement).filter((p): p is HTMLElement => p !== null)));
+		}
+		if (nodes.length === 0) {
+			this.logTranscriptDiagnostics();
+			return;
+		}
 
-		responses[responses.length - 1]!.classList.add('ai-chat-folder-anchor');
+		container.querySelectorAll('.ai-chat-folder-anchor')
+			.forEach(el => el.classList.remove('ai-chat-folder-anchor'));
+
+		nodes[nodes.length - 1]!.classList.add('ai-chat-folder-anchor');
+	}
+
+	/**
+	 * Prints the conversation shape when the collapse container matched nothing,
+	 * so a second Claude redesign can be re-keyed from the log instead of guessed.
+	 * Runs only when the user clicks the collapse button, i.e. on demand.
+	 * @private
+	 */
+	private logTranscriptDiagnostics(): void {
+		if (!isDebug()) return;
+		logDebug(this.platformId, `collapse: transcriptContainerSelector '${this.transcriptContainerSelector}' found no assistant row`);
+		this.logSelectorProbe('transcript', [
+			'[data-testid="transcript-sizer"]',
+			'[data-testid="transcript-list"]',
+			'[role="feed"]',
+			'[data-perf-row="assistant"]',
+		], describeNode, 3);
+		const firstRow = document.querySelector<HTMLElement>(this.transcriptResponseSelector);
+		if (firstRow) {
+			logDebug(this.platformId, '  assistant row found outside the container — outlining it and its siblings:');
+			this.logDomTree('assistant row', firstRow.parentElement ?? firstRow, 3);
+			this.logAncestors(firstRow);
+		}
 	}
 
 	/**

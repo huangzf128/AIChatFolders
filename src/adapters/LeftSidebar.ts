@@ -17,8 +17,7 @@ export abstract class LeftSidebarAdapter {
      * CSS selector for the native row-action menu CONTAINER into which the
      * "Add to Folder" entry is injected — not an individual menu item.
      * Examples: ChatGPT `div[role="menu"]`, DeepSeek `.ds-dropdown-menu`,
-     * Claude `[role="menu"] div[role="group"]`. (Previously named
-     * `itemSelector`, which wrongly suggested it selected menu items.)
+     * Claude `[role="menu"] div[role="group"]`.
      */
     abstract nativeMenuSelector: string;
     protected closeTimer: any = null;	// Reference identifier for the delayed menu closure timer mechanism
@@ -32,7 +31,6 @@ export abstract class LeftSidebarAdapter {
 	* CSS selector for the sidebar element(s) that contain the native chat list —
 	* i.e. the whole left navigation panel (Claude's `[data-testid="sidebar"]`,
 	* Gemini's `nav`, ChatGPT's `#app-shell-sidebar`, DeepSeek's scroll area).
-	* Note it is NOT a "history" list — the name it used to carry.
 	* querySelectorAll is used (not querySelector), because some platforms
 	* render multiple independent sections — e.g. Claude's "Starred" and
 	* "Recents" are two separate <ul class="flex flex-col"> elements, and
@@ -57,6 +55,24 @@ export abstract class LeftSidebarAdapter {
 	protected abstract chatLinkSelector: string;
 
 	/**
+	 * Hook for platforms that ship more than one DOM design and let the user
+	 * switch between them at runtime. Called immediately before every read of
+	 * the three selector fields above, so an override can copy the set matching
+	 * the design currently on screen into them.
+	 *
+	 * Copying into the fields — rather than returning a value — keeps every
+	 * consumer unchanged: `closest()`, `matches()`, `querySelector()`, and the
+	 * string concatenations in `smoothNavigate()` / `collapseOldChats()` all
+	 * read one plain selector either way.
+	 *
+	 * Default: no-op. A platform that does override this must keep the fields
+	 * pointing at values that still work when no design marker is recognised.
+	 * @protected
+	 * @virtual
+	 */
+	protected applyDesignProfile(): void {}
+
+	/**
      * Shared state to temporarily cache the target chat metadata.
      * Populated by the initClickListener before the native context menu renders.
      * @protected
@@ -78,8 +94,8 @@ export abstract class LeftSidebarAdapter {
 	/**
 	 * Scrapes and returns the unique user identifier (e.g., email or account ID) for the current platform session.
 	 * Must be implemented by all site-specific adapters.
-	 * NOTE: Changed to async because some platforms (e.g. DeepSeek) require a network
-	 * request to fetch the current user info, which cannot be done synchronously.
+	 * Async because some platforms (e.g. DeepSeek) must make a network request
+	 * to fetch the current user info, which cannot be done synchronously.
 	 * @abstract
 	 * @returns {Promise<string | null>} Unique user identifier string, or null if the user is not logged in.
 	 */
@@ -107,8 +123,7 @@ export abstract class LeftSidebarAdapter {
 	 * Called from the click listener rather than from `init()`: at init the SPA's
 	 * sidebar is usually still rendering, so every selector reads as `DEAD` and the
 	 * snapshot can't tell "not rendered yet" from "no longer matches".
-	 * One selector per line on purpose: DevTools truncates a long object with `…`,
-	 * which used to hide the collapse counters behind the sidebar ones.
+	 * One selector per line on purpose: DevTools truncates a long object with `…`.
 	 * When `chatWrapperSelector` still matches, the first matching row is outlined as
 	 * well: a single row contains the chat link, the action button and the row wrapper
 	 * itself, i.e. everything the remaining selectors need to be re-keyed against.
@@ -280,8 +295,39 @@ export abstract class LeftSidebarAdapter {
 	* @protected
 	*/
 	protected initClickListener(): void {
+		// Resolve on `pointerdown`, not `click`. Claude's new sidebar design
+		// re-renders the row when its menu opens: the row is remounted and every
+		// node in it gets a fresh React id, so the button that was pressed is gone
+		// by the time `click` dispatches and the event arrives with `target=body`.
+		// That is why chatId never resolved and injection was always skipped. The
+		// pointerdown target is still the live button, so resolving there works
+		// for left-click, right-click (which fires no `click` at all) and any
+		// platform whose menu trigger re-renders.
+		//
+		// `click` is kept as a fallback for keyboard activation (Enter/Space on a
+		// focused trigger), which never produces a pointerdown. Anything already
+		// handled by a pointerdown within the last second is skipped, so a normal
+		// click is processed exactly once.
+		document.body.addEventListener('pointerdown', (e) => {
+			this.lastPointerDownAt = Date.now();
+			this.handleMenuTrigger(e.target as HTMLElement, 'pointerdown');
+		}, true);
 		document.body.addEventListener('click', (e) => {
-			const target = e.target as HTMLElement;
+			if (Date.now() - this.lastPointerDownAt < 1000) return;
+			this.handleMenuTrigger(e.target as HTMLElement, 'click');
+		}, true);
+	}
+
+	/** Timestamp of the last handled pointerdown, used to skip its trailing `click`. */
+	private lastPointerDownAt = 0;
+
+	/**
+	 * Resolves the chat row under a press and schedules menu injection.
+	 * @private
+	 * @param target - The pressed element.
+	 * @param source - Which listener fired ('pointerdown' or 'click'), for the log.
+	 */
+	private handleMenuTrigger(target: HTMLElement, source: string): void {
 
 			// Clicks inside our own injected UI (the "Add to Folder" trigger, or
 			// any level of the cascading folder-picker menu) must NOT touch
@@ -295,9 +341,12 @@ export abstract class LeftSidebarAdapter {
 				return;
 			}
 
+			// Resolve which design is on screen before any selector is read below.
+			this.applyDesignProfile();
+
 			const menuTrigger = target.closest('button, [role="button"], [aria-haspopup], gem-icon-button');
 			if (isDebug()) {
-				logDebug(this.platformId, 'click', describeEl(target), menuTrigger ? `trigger=${describeEl(menuTrigger)}` : 'trigger=none');
+				logDebug(this.platformId, source, describeEl(target), menuTrigger ? `trigger=${describeEl(menuTrigger)}` : 'trigger=none');
 			}
 
 			// Print the selector table on the click rather than in `init()`: the DOM
@@ -367,8 +416,6 @@ export abstract class LeftSidebarAdapter {
 			setTimeout(() => {
 				this.createMenuItem(target);
 			}, 50);
-			
-		}, true); // Use capture phase to ensure the ID is grabbed before the menu opens
 	}
 
 	/**
@@ -680,6 +727,7 @@ export abstract class LeftSidebarAdapter {
 	 * @returns {Promise<void>}
 	 */
 	async smoothNavigate(chatId: string, fallbackUrl: string): Promise<void> {
+		this.applyDesignProfile();
 		const targetUrl = this.resolveChatUrl(chatId);
 		const container = document.querySelector(this.leftSideNavSelector) as HTMLElement | null;
 		const SELECTOR = `${this.chatLinkSelector}[href*="/${chatId}"]`;
@@ -710,6 +758,7 @@ export abstract class LeftSidebarAdapter {
 
 	/** Returns every chat row currently rendered in the native sidebar, paired with its chat id. */
 	public getChatRows(): { chatId: string; row: HTMLElement }[] {
+		this.applyDesignProfile();
 		const containers = document.querySelectorAll<HTMLElement>(this.leftSideNavSelector);
 		const result: { chatId: string; row: HTMLElement }[] = [];
 		containers.forEach(container => {
@@ -756,9 +805,6 @@ export abstract class LeftSidebarAdapter {
 	// Left null (default) on platforms that haven't implemented this yet.
 	//
 	// Naming: "transcript" = the whole rendered conversation in the main panel.
-	// (Previously `collapseContainerSelector` / `collapseTurnSelector` /
-	// `collapseResponseSelector`, which described the feature rather than the
-	// DOM node each one points at.)
 
 	/** CSS selector for the scrollable container holding the entire conversation (every turn). */
 	protected transcriptContainerSelector: string | null = null;
@@ -777,6 +823,7 @@ export abstract class LeftSidebarAdapter {
 	 * No-op on platforms where the three selectors above aren't set.
 	 */
 	public collapseOldChats(): void {
+		this.applyDesignProfile();
 		if (!this.transcriptContainerSelector || !this.transcriptTurnSelector) return;
 		const scroller = document.querySelector(this.transcriptContainerSelector);
 		if (!scroller) return;

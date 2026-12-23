@@ -13,9 +13,6 @@
 // Unlike Claude/ChatGPT, the id is NOT in the URL — it's inside the
 // JSON request body for both endpoints — so the body has to be read,
 // not just the URL.
-// NOTE: DeepSeek's delete endpoint used to take a single `chat_session_id`
-// string; it now batches ids into a `chat_session_ids` array (confirmed via
-// network tab), which also covers multi-select delete from the native UI.
 import { logWarn } from '../utils/logger';
 
 const DELETE_ENDPOINT_PATH = '/api/v0/chat_session/delete';

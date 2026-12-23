@@ -9,11 +9,9 @@ import { FolderManager } from '../models/FolderManager';
 export class GeminiAdapter extends LeftSidebarAdapter {
     platformId = 'gemini';
     // Gemini's menu content container selector.
-    // 2026-12 DOM: the "..." row menu is no longer an Angular Material menu
-    // (`div.mat-mdc-menu-content` / `.cdk-overlay-container` are both gone);
-    // it is now a React layer rendered as `div[role="menu"]` with an
-    // aria-label naming the chat, mounted inside a layer host at the end of
-    // <body>. Only the ARIA role survived the rewrite, so key off that.
+    // The row-action "..." menu is a React layer rendered as `div[role="menu"]`
+    // with an aria-label naming the chat, mounted at the end of <body>.
+    // Only the ARIA role is stable, so key off that.
     nativeMenuSelector = '[role="menu"]';
 	protected override leftSideNavSelector = 'nav:has(> div[data-test-id="conversation"])';
 	protected override scrollContainerSelector = 'infinite-scroller';
@@ -243,10 +241,9 @@ export class GeminiAdapter extends LeftSidebarAdapter {
 	/**
 	 * Secondary resolution path for Gemini's chat rows.
 	 *
-	 * Gemini replaced the Angular `<gem-nav-list-item>` history list with a
-	 * React/stylex implementation, so `chatWrapperSelector` no longer matches and
-	 * `closest()` from the "…" trigger returns null. Instead of depending on
-	 * any exact tag, this walks UP from the clicked trigger to the first
+	 * Gemini's history-list markup keeps changing, so `chatWrapperSelector` can
+	 * miss and `closest()` from the "…" trigger returns null. Instead of depending
+	 * on any exact tag, this walks UP from the clicked trigger to the first
 	 * ancestor that contains exactly one chat link — that ancestor is the
 	 * row, whatever its tag/classes are.
 	 *

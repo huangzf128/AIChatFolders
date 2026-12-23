@@ -35,7 +35,7 @@ The feature is built on a **CSS-driven, JS-minimal** design:
 | Platform | Container | Turn Selector | Response Selector | Collapse Method |
 |----------|-----------|---------------|-------------------|-----------------|
 | Gemini | `[data-test-id="chat-history-container"]` | `.conversation-container` | `.response-content` | `-webkit-line-clamp: 2` |
-| Claude | `[data-testid="transcript-sizer"]` | `[data-perf-row="assistant"]` | `[data-perf-row="assistant"]` | `max-height: 6em` + `overflow: hidden` |
+| Claude | `[data-testid="transcript-sizer"]` (old design) / `div[data-testid="transcript-list"]` (new design) | `[data-perf-row="assistant"]` | `[data-perf-row="assistant"]` | `max-height: 6em` + `overflow: hidden` |
 | ChatGPT | `div[data-app-shell-active-page="true"] div[data-chatgpt-conversation-selection-target="<chatId>"]` (dynamic) | `[data-chatgpt-search-unit-key$=":user"]` | `[data-chatgpt-search-unit-key$=":assistant"]` | `max-height: 6em` + `overflow: hidden` |
 
 - **Gemini** uses `-webkit-line-clamp` for truncation because its response
@@ -46,6 +46,20 @@ The feature is built on a **CSS-driven, JS-minimal** design:
   `-webkit-line-clamp` correctly (same underlying issue as Claude's inline
   `display: flow-root` preventing `-webkit-box` from taking effect), so both
   share `CLAUDE_COLLAPSED_BODY` in `collapse.ts` despite the constant's name.
+- **Claude** ships two designs at once, and the conversation panel differs
+  between them even though the turn rows keep the same
+  `data-perf-row="assistant"` attribute. Two consequences:
+  - The container is chosen by its own DOM presence in `applyDesignProfile()`,
+    not by the sidebar's design verdict. The two areas are separate parts of
+    the page, so reusing the sidebar verdict pointed the lookup at a container
+    that did not exist on the old design, and collapse returned silently.
+  - The new design wraps every turn in its own `DIV.shell-turn`, so the assistant
+    rows are cousins rather than siblings and `:has(~ .ai-chat-folder-anchor)`
+    never matches. `collapseOldChats()` climbs from the rows until they share a
+    parent and puts the anchor at that wrapper level, and `collapse.ts` carries a
+    rule scoped to `div[data-testid="transcript-list"]` that folds the row nested
+    inside each wrapper. The old design's rows are already siblings, so the climb
+    breaks on the first pass and its behaviour is unchanged.
 - **ChatGPT** uses a container-level anchor (`ai-chat-folder-anchor` on the
   conversation container) with `:not(:last-child)` on subwrappers to fold all
   turns except the last. The last assistant response is also collapsed via JS
@@ -69,9 +83,10 @@ The feature is built on a **CSS-driven, JS-minimal** design:
 - `src/adapters/LeftSidebar.ts` — base class: `collapseOldChats()`,
   `initCollapseClickListener()`, three selector properties.
 - `src/adapters/GeminiAdapter.ts` — Gemini selectors + `init()` call.
-- `src/adapters/ClaudeAdapter.ts` — Claude selectors + `init()` call +
-  overridden `collapseOldChats()` (anchor goes on the last assistant row,
-  not on the sizer).
+- `src/adapters/ClaudeAdapter.ts` — Claude selectors (one container per design,
+  both sharing the same turn/response selectors) + `init()` call +
+  overridden `collapseOldChats()` (anchor goes on the last assistant row, or on
+  the turn wrapper when the new design wraps each turn separately).
 - `src/adapters/ChatGPTAdapter.ts` — ChatGPT selectors + `init()` call +
   overridden `collapseOldChats()` (container-level anchor +
   `:not(:last-child)` CSS to fold all but the last turn; last assistant
@@ -95,6 +110,7 @@ The feature is built on a **CSS-driven, JS-minimal** design:
 |------|--------|--------------|
 | 2026-09-10 | `bfa7d87` | Initial implementation: "Fold AI replies" footer button across Gemini, Claude, and ChatGPT. CSS-driven anchor + `:has()` sibling selector, per-answer click toggle. DeepSeek intentionally left unsupported (virtual list removes off-screen DOM nodes, making the anchor unreliable). Also moved the existing "Hide chats" eye toggle from the header into the footer alongside the new button, so the footer becomes the panel's dedicated action-button area going forward; updated both buttons' labels/tooltips accordingly (see `docs/features/HideChats.md` revision history). |
 | 2026-10-09 | — | ChatGPT: reworked for new DOM structure (virtualized layout with subwrappers). Changed to container-level anchor + `:not(:last-child)` CSS instead of per-turn `:has(~ .anchor)` sibling selector. Selectors updated to `data-chatgpt-search-unit-key` attributes. Last assistant response also collapsed via JS for immediate feedback. Added `aichatfolders:conversation-changed` listener to remove stale anchors from cached containers on conversation switch. |
+| 2026-12-23 | — | Claude: adapted to the second sidebar design, which also rewrote the conversation panel. (1) The transcript container is now selected by its own DOM presence in `applyDesignProfile()` instead of reusing the sidebar design verdict — on the old design the sidebar could look "new" while the panel was still `[data-testid="transcript-sizer"]`, so the lookup hit nothing and collapse returned silently. (2) The new design wraps every turn in its own `DIV.shell-turn`, making the assistant rows cousins, so `collapseOldChats()` climbs until they share a parent and anchors at the wrapper level; a matching rule scoped to `div[data-testid="transcript-list"]` folds the row nested inside each wrapper. The old design's rows are already siblings, so the climb breaks on the first pass and its behaviour is unchanged. Also added `logTranscriptDiagnostics()`, printed only when the button is clicked and no assistant row resolves. |
 
 ## TODO
 - [ ] Consider adding a per-answer toggle icon at the top of each collapsed/expanded answer

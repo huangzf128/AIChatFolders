@@ -86,7 +86,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
     protected createMenuItem(trigger?: HTMLElement, attempt = 0): void {
 
 		// ChatGPT renders the row action menu in a Radix portal outside the chat row,
-		// so a row-scoped querySelector no longer finds it. See resolveMenuContainer.
+		// so it must be resolved from the document. See resolveMenuContainer.
 		const row = trigger?.closest<HTMLElement>(this.chatWrapperSelector) ?? null;
 		const menuContainer = this.resolveMenuContainer(row, trigger);
 		const existing = menuContainer?.querySelector('.aichat-folder-menu-item') ?? null;

@@ -4,9 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-23
+
+### Added
+
+* Dual-design support for Claude, which now ships a second sidebar design behind a runtime toggle while keeping the old one available. `ClaudeAdapter` declares the selector set twice — `leftSideNavOld` / `chatWrapperOld` / `chatLinkOld` and the matching `...New` fields — and `applyDesignProfile()` copies the set matching the design on screen into the three fields the base class reads. Copying into the fields rather than returning a value keeps every consumer unchanged: `closest()`, `matches()`, `querySelector()`, and the string concatenations in `smoothNavigate()` / `collapseOldChats()` all see one plain selector either way. `LeftSidebar` gained the `applyDesignProfile()` hook (a no-op by default, so the other three platforms are untouched) and calls it before every read of those fields: the click handler, `getChatRows()`, `smoothNavigate()` and `collapseOldChats()`. The old values are also the field defaults, so if no design marker is recognised the behaviour is exactly what it was before.
+
+* `logTranscriptDiagnostics()` in `ClaudeAdapter`, printed only when the collapse button is clicked and no assistant row is found. It reports the transcript container actually selected, probes the candidate containers, and outlines the first assistant row it can find plus its ancestors — so a further conversation-panel redesign can be re-keyed from the log instead of guessed.
+
+### Fixed
+
+* Fixed "Add to Folder" not injecting on Claude's new sidebar design. The new design re-renders the chat row when its menu opens, remounting every node inside it, so by the time `click` dispatched the pressed button was gone and the event arrived with `target=body` — the chat id never resolved and injection was always skipped. `initClickListener()` now resolves on `pointerdown`, whose target is still the live button, which also covers right-click (no `click` at all). `click` is kept as a fallback for keyboard activation (Enter/Space produce no `pointerdown`), and a pointerdown within the last second suppresses its trailing `click` so a normal click is handled exactly once.
+
+* Fixed "Fold AI replies" only collapsing the last answer on Claude's new design. The new design wraps every turn in its own `DIV.shell-turn`, so the assistant rows are cousins rather than siblings and the `:has(~ .ai-chat-folder-anchor)` rule never matched. `collapseOldChats()` now climbs from the assistant rows until they share a parent, which puts the anchor at the wrapper level where the sibling rule applies, and `collapse.ts` gained a matching rule scoped to the new transcript container that folds the row nested inside each wrapper. The old design is unaffected: its rows are already siblings, so the climb breaks on the first pass.
+
+* Fixed "Fold AI replies" doing nothing on Claude's old design. The transcript container was being picked by the *sidebar* design verdict, so on the old design — whose conversation panel is `[data-testid="transcript-sizer"]` — a sidebar that looked "new" pointed the lookup at `div[data-testid="transcript-list"]`, found nothing, and returned silently. The container is now selected by its own DOM presence in `applyDesignProfile()`, independently of the sidebar marker, since the two areas are separate parts of the page and either one can be rewritten without the other.
 
 ### Changed
+
+* Removed comments that only described what the code used to look like. Renames (`itemSelector` → `nativeMenuSelector`, `historySelector` → `leftSideNavSelector`, `collapseContainerSelector` → `transcriptContainerSelector`), superseded DOM shapes (Gemini's Angular Material menu, `gem-nav-list-item` history rows) and a commented-out style line on DeepSeek had accumulated across several redesigns and described DOM that no longer exists. Current DOM outlines, the reasons a selector is shaped the way it is (`chat:` anchoring to exclude project rows, `aria-label` avoided because it is localised, `max-height` used because `-webkit-line-clamp` fails on Claude), and every comment attached to code that still runs were kept.
 
 * `logSelectorHealth()` now outlines the sidebar container (depth 2) when `chatWrapperSelector` matches nothing. Previously the row outline only ran when a row *did* match, so a redesign that broke the row selector — the exact case the snapshot exists to diagnose — printed the selector table with a `DEAD` line and no DOM at all. The row-level siblings (each row wrapper, its link and its trigger) are what the new selector has to be re-keyed against, and they are all visible at depth 2.
 

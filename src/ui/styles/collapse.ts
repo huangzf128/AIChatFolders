@@ -115,6 +115,21 @@ export const CollapseStyles = `
         ${HINT_BADGE_BODY}
     }
 
+    /* Claude's new design wraps every turn in its own element, so the assistant
+       rows are cousins, not siblings, and the :has(~ ...) rule above never
+       matches. collapseOldChats() therefore climbs to the level where the
+       wrappers ARE siblings and puts the anchor there, so the folded target is
+       the row nested inside each wrapper. Scoped to the new transcript container
+       so nothing outside the conversation can be reached. */
+    div[data-testid="transcript-list"] :has(~ .ai-chat-folder-anchor) [data-perf-row="assistant"],
+    div[data-testid="transcript-list"] .ai-chat-folder-anchor [data-perf-row="assistant"] {
+        ${CLAUDE_COLLAPSED_BODY}
+    }
+    div[data-testid="transcript-list"] :has(~ .ai-chat-folder-anchor) [data-perf-row="assistant"]::after,
+    div[data-testid="transcript-list"] .ai-chat-folder-anchor [data-perf-row="assistant"]::after {
+        ${HINT_BADGE_BODY}
+    }
+
     /* ── Explicit per-turn overrides ─────────────────────────────────── */
     .ai-chat-folder-collapsed {
         display: -webkit-box;
