@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.5.1] - 2026-12-27
 
+### Added
+
+* DeepSeek "Fold AI replies" support. DeepSeek's `ds-virtual-list` recycles off-screen turn nodes, so a turn-level anchor would be lost as soon as a node was reused; `DeepSeekAdapter.collapseOldChats()` therefore places the `ai-chat-folder-anchor` on the message-list container (`div.ds-virtual-list`) instead, and a `:not(:last-child)` rule on `div[data-virtual-list-item-key]` folds every earlier `.ds-markdown` reply purely via CSS, so turns rendered later by the virtual list are covered automatically with no JS re-scan. The latest AI reply is also collapsed via JS for immediate feedback, and an `aichatfolders:conversation-changed` listener clears the anchor and the cached chat id on switch (the container is rebuilt wholesale on switch, so the CSS rules reset themselves). Selectors: container `div.ds-virtual-list`, turn `div[data-virtual-list-item-key]`, response `div.ds-markdown`.
+
 ### Fixed
 
 * Fixed "Add to Folder" not injecting on DeepSeek. The row menu now mounts asynchronously — an empty `.ds-floating-position-wrapper` shell appears first and its `.ds-dropdown-menu` content is filled in a beat later — so `DeepSeekAdapter.createMenuItem()`'s single 50ms lookup ran before the menu existed and injection was skipped on every click. The method now retries up to 6 times at 150ms intervals (~900ms), re-querying `nativeMenuSelector` until the menu appears, before falling back to `logMenuDiagnostics()`. The selector value is unchanged and still matches once the menu has mounted.

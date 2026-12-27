@@ -130,6 +130,19 @@ export const CollapseStyles = `
         ${HINT_BADGE_BODY}
     }
 
+    /* ── DeepSeek ─────────────────────────────────────────────────────── */
+    /* Anchor sits on the message-list container (div.ds-virtual-list), not a
+       turn, because the virtual list recycles off-screen turn nodes and a
+       turn-level anchor would be lost. Turns are div[data-virtual-list-item-key]
+       siblings under div.ds-virtual-list-visible-items; :not(:last-child) folds
+       every earlier assistant reply and leaves the latest turn expanded. */
+    div.ds-virtual-list.ai-chat-folder-anchor div[data-virtual-list-item-key]:not(:last-child) .ds-markdown {
+        ${CLAUDE_COLLAPSED_BODY}
+    }
+    div.ds-virtual-list.ai-chat-folder-anchor div[data-virtual-list-item-key]:not(:last-child) .ds-markdown::after {
+        ${HINT_BADGE_BODY}
+    }
+
     /* ── Explicit per-turn overrides ─────────────────────────────────── */
     .ai-chat-folder-collapsed {
         display: -webkit-box;

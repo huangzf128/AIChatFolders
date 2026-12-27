@@ -3,7 +3,7 @@
  * @description Implementation for DeepSeek with native menu injection and SPA smooth navigation.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, logWarn, describeNode } from '../utils/logger';
+import { logDebug, logWarn, describeNode, isDebug } from '../utils/logger';
 import { FolderManager } from '../models/FolderManager';
 import { ICONS } from '../ui/icons';
 
@@ -22,6 +22,22 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 	// renamed away from "dropdown" is still captured by diagnostics.
 	protected override popupSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"], [role="dialog"], [role="listbox"], [class*="popup"], [class*="popper"], [class*="overlay"], [class*="floating"], [class*="menu"]';
 
+	// Collapse AI Answers — see LeftSidebar.ts and collapse.ts for the shared
+	// mechanics. Confirmed DOM shape (see logTranscriptDiagnostics output):
+	//   div.ds-virtual-list (…--printable ds-scroll-area)   ← the message list
+	//     div.ds-virtual-list-items > div.ds-virtual-list-visible-items
+	//       div[data-virtual-list-item-key]                 ← one turn wrapper
+	//         div.ds-message > div.ds-markdown              ← AI response content
+	// The latest turn is stably the :last-child, so collapse.ts uses
+	// `:not(:last-child)` and the anchor sits on the container — not a turn —
+	// because the virtual list recycles off-screen turn nodes.
+	protected override transcriptContainerSelector = 'div.ds-virtual-list';
+	protected override transcriptTurnSelector = 'div[data-virtual-list-item-key]';
+	protected override transcriptResponseSelector = 'div.ds-markdown';
+
+	/** Chat id folding was last applied to; cleared (and the anchor dropped) on chat switch. */
+	private collapseChatId: string | null = null;
+
 	constructor() {
         super();
     }
@@ -33,6 +49,8 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 		logDebug(this.platformId, 'init() called');
 		this.initClickListener();
 		this.initNativeChatSync();
+		this.initCollapseClickListener();
+		this.initConversationChangeListener();
 	}
 
 	protected createMenuItem(trigger?: HTMLElement, attempt = 0): void {
@@ -102,6 +120,85 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 		// (Claude-style popup) may exist. Take a later snapshot so a late-mounted
 		// menu is still captured and can be re-keyed.
 		this.scheduleMenuSnapshot(500);
+	}
+
+	/**
+	 * DeepSeek recycles off-screen turn nodes, so the shared base
+	 * implementation (which places the anchor on the last turn) would lose the
+	 * marker the moment the virtual list reuses that node. Instead the anchor
+	 * is placed on the message-list container (`div.ds-virtual-list`); the
+	 * CSS then folds every turn except the `:last-child` purely via
+	 * `:not(:last-child)`, so turns loaded later are covered with no JS rescan.
+	 * The latest AI reply is also folded directly for immediate feedback.
+	 * @public
+	 * @override
+	 */
+	public override collapseOldChats(): void {
+		// Drop stale anchors from any other (cached) conversation first.
+		document.querySelectorAll('.ai-chat-folder-anchor')
+			.forEach(el => el.classList.remove('ai-chat-folder-anchor'));
+
+		const chatId = window.location.pathname.split('/').pop();
+		if (!chatId) return;
+
+		const container = document.querySelector<HTMLElement>(this.transcriptContainerSelector!);
+		if (!container) return;
+
+		container.classList.add('ai-chat-folder-anchor');
+		this.collapseChatId = chatId;
+
+		const responses = container.querySelectorAll<HTMLElement>(this.transcriptResponseSelector!);
+		const lastResponse = responses[responses.length - 1];
+		if (lastResponse) {
+			lastResponse.classList.add('ai-chat-folder-collapsed');
+		}
+	}
+
+	/**
+	 * DeepSeek rebuilds the whole virtual-list container on chat switch, so the
+	 * CSS rules reset themselves. This listener only clears the anchor/cache
+	 * marker so a click on "Fold AI replies" starts from a clean slate.
+	 * @private
+	 */
+	private initConversationChangeListener(): void {
+		window.addEventListener('aichatfolders:conversation-changed', () => {
+			this.collapseChatId = null;
+			document.querySelectorAll('.ai-chat-folder-anchor')
+				.forEach(el => el.classList.remove('ai-chat-folder-anchor'));
+		});
+	}
+
+	/**
+	 * Dumps the DeepSeek conversation shape when "Fold AI replies" is clicked.
+	 * DeepSeek's message markup now uses hashed CSS-module class names (e.g.
+	 * `_6d215eb`), so the old `ds-markdown`/`ds-virtual-list` probes all read 0.
+	 * The only stable hooks left are the `ds-scroll-area` primitives — two divs
+	 * (sidebar + chat message list) plus the input textarea. Outlines the chat
+	 * list's subtree so the turn wrapper and the sibling order (i.e. whether the
+	 * latest turn is a stable `:last-child`) can be read off the log directly.
+	 * @private
+	 */
+	private logTranscriptDiagnostics(): void {
+		if (!isDebug()) return;
+		logDebug(this.platformId, 'collapse: DeepSeek transcript selectors are unset — dumping conversation shape');
+
+		// DeepSeek nests its scroll areas: the sidebar is two nested
+		// `div.ds-scroll-area` (outer frame + inner chat list), so the earlier
+		// "second scroll area = chat list" heuristic landed on the inner sidebar
+		// instead of the conversation. Dump every `div.ds-scroll-area`, tagging
+		// each with its chat-link count — the conversation message list is the
+		// one with zero chat links, and it gets the deep outline.
+		const scrollAreas = Array.from(document.querySelectorAll<HTMLElement>('div.ds-scroll-area'));
+		logDebug(this.platformId, `  ${scrollAreas.length} div.ds-scroll-area node(s)`);
+
+		scrollAreas.forEach((area, i) => {
+			const chatLinks = area.querySelectorAll('a[href*="/a/chat/s/"]').length;
+			const isSidebar = chatLinks > 0;
+			const label = isSidebar
+				? `scroll-area #${i} (sidebar, chatLinks=${chatLinks})`
+				: `scroll-area #${i} (non-sidebar, children=${area.children.length})`;
+			this.logDomTree(label, area, isSidebar ? 2 : 5);
+		});
 	}
 
     /**

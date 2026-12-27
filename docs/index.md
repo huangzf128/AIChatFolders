@@ -20,6 +20,8 @@ A browser extension that brings a folder system to ChatGPT, Gemini, Claude, and 
 - [Native Chat Sync](features/NativeChatSync.md) — Mirror native deletions/renames automatically
 - [Chat Markers](features/ChatMarkers.md) — Visual badges (favorite, green, red, in-progress) on chat leaves
 - [Storage Optimization](features/StorageOptimization.md) — Compact on-disk storage layout
+- [Collapse AI Answers](features/CollapseAnswers.md) — Fold older AI replies, leaving the latest answer visible
+- [Favorites (Starred Chats)](features/Favorites.md) — Star a saved chat as favorite with a filled star marker
 
 ### Changelog
 
