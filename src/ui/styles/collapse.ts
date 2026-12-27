@@ -91,15 +91,19 @@ export const CollapseStyles = `
     }
 
     /* ── ChatGPT ─────────────────────────────────────────────────────── */
-    /* Container has .ai-chat-folder-anchor (toggled by JS). Each subwrapper
-       (anonymous div) is a sibling under .flex.flex-col. :not(:last-child)
-       folds all subwrappers except the last, keeping the latest turn expanded. */
-    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor > div > .flex.flex-col > div:not(:last-child) [data-chatgpt-search-unit-key$=":user"],
-    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor > div > .flex.flex-col > div:not(:last-child) [data-chatgpt-search-unit-key$=":assistant"] {
+    /* Container has .ai-chat-folder-anchor (toggled by JS). ChatGPT now
+       virtualizes turns: each turn is a div[data-virtualized-turn] and the
+       latest one is the :last-child of the .flex.flex-col list. The anchor
+       stays on the stable conversation container (only the turns inside it
+       get recycled), so :not(:last-child) keeps folding every earlier turn's
+       ASSISTANT reply while turns the virtual list renders later are covered
+       with no JS re-scan. User prompts are left expanded on purpose — the
+       click-to-toggle listener only targets assistant responses, so folding
+       user prompts would render dead "Click to show detail" badges. */
+    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor div[data-virtualized-turn]:not(:last-child) [data-chatgpt-search-unit-key$=":assistant"] {
         ${CLAUDE_COLLAPSED_BODY}
     }
-    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor > div > .flex.flex-col > div:not(:last-child) [data-chatgpt-search-unit-key$=":user"]::after,
-    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor > div > .flex.flex-col > div:not(:last-child) [data-chatgpt-search-unit-key$=":assistant"]::after {
+    div[data-chatgpt-conversation-selection-target].ai-chat-folder-anchor div[data-virtualized-turn]:not(:last-child) [data-chatgpt-search-unit-key$=":assistant"]::after {
         ${HINT_BADGE_BODY}
     }
 
@@ -164,6 +168,10 @@ export const CollapseStyles = `
         max-height: none !important;
         overflow: visible !important;
         cursor: default !important;
+        /* Keep the assistant row a positioning context even after expansion,
+           otherwise its "Click here to hide detail" badge (position:absolute)
+           would anchor to the nearest positioned ancestor — the user prompt. */
+        position: relative !important;
     }
     .ai-chat-folder-expanded::after {
         ${HINT_BADGE_EXPANDED}

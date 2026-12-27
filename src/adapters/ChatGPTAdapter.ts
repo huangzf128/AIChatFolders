@@ -4,7 +4,7 @@
  * and custom SPA (Single Page Application) navigation logic.
  */
 import { LeftSidebarAdapter } from './LeftSidebar';
-import { logDebug, logWarn, describeNode } from '../utils/logger';
+import { logDebug, logWarn, describeNode, isDebug } from '../utils/logger';
 import { ICONS } from '../ui/icons';
 import { FolderManager } from '../models/FolderManager';
 
@@ -57,6 +57,48 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	}
 
 	/**
+	 * Outlines ChatGPT's conversation DOM so a failing :not(:last-child) fold
+	 * can be diagnosed against the current markup. Dumps every container the
+	 * transcript selector matches (active + cached), where the anchor currently
+	 * sits, and the active container's subtree — the turn/subwrapper sibling
+	 * order (i.e. whether the latest turn is a stable :last-child) is the part
+	 * that matters for the CSS rule.
+	 * @private
+	 */
+	private logTranscriptDiagnostics(): void {
+		if (!isDebug()) return;
+		logDebug(this.platformId, 'collapse: dumping ChatGPT conversation shape');
+
+		const chatId = window.location.pathname.split('/').pop() ?? '(none)';
+		logDebug(this.platformId, `  url chatId=${chatId}`);
+
+		const containers = Array.from(document.querySelectorAll<HTMLElement>(
+			this.transcriptContainerSelector!
+		));
+		logDebug(this.platformId, `  ${containers.length} transcriptContainer node(s) (active + cached)`);
+		containers.forEach((c, i) => {
+			const id = c.getAttribute('data-chatgpt-conversation-selection-target');
+			const anchored = c.classList.contains('ai-chat-folder-anchor');
+			const active = c.closest('div[data-app-shell-active-page="true"]') != null;
+			logDebug(this.platformId, `    #${i} selectionTarget=${id} anchored=${anchored} active=${active} ${describeNode(c)}`);
+		});
+
+		const anchors = Array.from(document.querySelectorAll<HTMLElement>('.ai-chat-folder-anchor'));
+		logDebug(this.platformId, `  ${anchors.length} .ai-chat-folder-anchor node(s)`);
+		anchors.forEach(a => logDebug(this.platformId, `    ${describeNode(a)}`));
+
+		const activeContainer = containers.find(c => c.closest('div[data-app-shell-active-page="true"]'));
+		if (activeContainer) {
+			const users = activeContainer.querySelectorAll(this.transcriptTurnSelector!).length;
+			const assistants = activeContainer.querySelectorAll(this.transcriptResponseSelector!).length;
+			logDebug(this.platformId, `  active container: userTurns=${users} assistantTurns=${assistants}`);
+			this.logDomTree('active conversation container', activeContainer, 6);
+		} else {
+			logDebug(this.platformId, '  no active conversation container found to outline');
+		}
+	}
+
+	/**
 	 * Adds .ai-chat-folder-anchor on the active conversation container.
 	 * CSS folds all but the last turn via :not(:last-child). The last
 	 * assistant response is also collapsed directly so the user sees
@@ -64,6 +106,7 @@ export class ChatGPTAdapter extends LeftSidebarAdapter {
 	 * Clears stale anchors from cached (non-active) containers first.
 	 */
 	public override collapseOldChats(): void {
+		this.logTranscriptDiagnostics();
 		document.querySelectorAll('.ai-chat-folder-anchor')
 			.forEach(el => el.classList.remove('ai-chat-folder-anchor'));
 

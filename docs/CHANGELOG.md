@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] - 2026-12-27
+
+### Fixed
+
+* Fixed "Fold AI replies" only collapsing the last answer on ChatGPT. ChatGPT now virtualizes turns as `div[data-virtualized-turn]`, so the old `> div > .flex.flex-col > div:not(:last-child)` path matched nothing — only the JS-collapsed last assistant reply folded, and it was lost on scroll once the virtual list recycled that node. The rule now targets `div[data-virtualized-turn]:not(:last-child) [data-chatgpt-search-unit-key$=":assistant"]` with the anchor on the stable conversation container, so earlier turns stay folded purely via CSS and are covered as the virtual list renders them. It folds assistant replies only (user prompts stay expanded, matching the click-to-toggle listener which targets assistant responses), and `.ai-chat-folder-expanded` gained `position: relative` so its "Click here to hide detail" badge anchors to the reply instead of the preceding user prompt.
+
 ## [1.5.1] - 2026-12-27
 
 ### Added

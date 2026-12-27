@@ -16,7 +16,7 @@
  */
 
 /** Master switch for all diagnostic output. Set to `true` and rebuild to debug. */
-export const ISDEBUG = true;
+export const ISDEBUG = false;
 
 const LOG_PREFIX = '[AIChatFolders';
 
