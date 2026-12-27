@@ -17,8 +17,10 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 	protected override chatWrapperSelector = 'a[href*="/a/chat/s/"]';
 	protected override chatLinkSelector = 'a[href*="/a/chat/s/"]';
 	// DeepSeek's dropdown is not exposed as [role="menu"], so the generic
-	// popup snapshot has to be told what to look for.
-	protected override popupSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"]';
+	// popup snapshot has to be told what to look for. Kept deliberately broad
+	// (dialog/listbox/popup/popper/overlay/floating/menu) so a menu that was
+	// renamed away from "dropdown" is still captured by diagnostics.
+	protected override popupSnapshotSelector = '.ds-dropdown-menu, .ds-floating-position-wrapper, [role="menu"], [role="dialog"], [role="listbox"], [class*="popup"], [class*="popper"], [class*="overlay"], [class*="floating"], [class*="menu"]';
 
 	constructor() {
         super();
@@ -33,9 +35,17 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 		this.initNativeChatSync();
 	}
 
-	protected createMenuItem(): void {
+	protected createMenuItem(trigger?: HTMLElement, attempt = 0): void {
         const menuContainer = document.querySelector(this.nativeMenuSelector);
         if (!menuContainer) {
+			// DeepSeek mounts the dropdown asynchronously: the empty
+			// `.ds-floating-position-wrapper` shell appears first and its
+			// `.ds-dropdown-menu` content is filled in a beat later, so a miss
+			// on the first (50ms) pass is normal. Retry briefly before giving up.
+			if (attempt < 6) {
+				window.setTimeout(() => this.createMenuItem(trigger, attempt + 1), 150);
+				return;
+			}
 			this.logMenuDiagnostics();
 			return;
 		}
@@ -77,9 +87,21 @@ export class DeepSeekAdapter extends LeftSidebarAdapter {
 			'[role="menuitem"]',
 			'.ds-floating-position-wrapper',
 			'[class*="dropdown"]',
+			'[class*="popup"]',
+			'[class*="popper"]',
+			'[class*="floating"]',
+			'[class*="overlay"]',
+			'[class*="menu"]',
+			'[role="dialog"]',
+			'[role="listbox"]',
 		], describeNode, 5);
 
 		this.logLastOpenMenu(this.popupSnapshotSelector);
+
+		// The probe above runs at ~50ms, before an asynchronously-mounted menu
+		// (Claude-style popup) may exist. Take a later snapshot so a late-mounted
+		// menu is still captured and can be re-keyed.
+		this.scheduleMenuSnapshot(500);
 	}
 
     /**

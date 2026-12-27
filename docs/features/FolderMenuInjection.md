@@ -284,6 +284,23 @@ leaving the native menu.
     `injectGeneration` token is bumped on each click so a newer click
     supersedes an in-flight chain and can never inject into the wrong
     menu.
+- `src/adapters/DeepSeekAdapter.ts` — `nativeMenuSelector` =
+  `.ds-floating-position-wrapper .ds-dropdown-menu`,
+  `leftSideNavSelector` =
+  `div.ds-scroll-area.ds-scroll-area--show-on-focus-within`,
+  `chatWrapperSelector` / `chatLinkSelector` = `a[href*="/a/chat/s/"]`
+  (the row *is* the anchor, so both are the same); inherits the default
+  `closeNativeMenu()`, `resolveMenuContainer()` and
+  `resolveFallbackTargetChat()`. The injected item reuses DeepSeek's own
+  `ds-dropdown-menu-option` / `ds-dropdown-menu-option__label` class
+  names rather than cloning a native row, so it inherits the native
+  spacing and theme. `createMenuItem(trigger, attempt)` retries up to 6
+  times at 150ms intervals (~900ms), because the dropdown mounts
+  asynchronously: an empty `.ds-floating-position-wrapper` shell appears
+  first and its `.ds-dropdown-menu` content is filled in a beat later,
+  so the base class's single ~50ms call runs before the menu exists. The
+  retry re-queries `nativeMenuSelector` until the menu appears, then
+  falls back to `logMenuDiagnostics()`.
 - `src/adapters/GeminiAdapter.ts` — same base contract, with a handful
   of overrides that exist because of Gemini's 2026-12 React rewrite:
   - **Selectors re-keyed.** `nativeMenuSelector` = `[role="menu"]` (the only
@@ -378,6 +395,12 @@ leaving the native menu.
   reopened; raising the attempt count would widen that window at the
   cost of keeping a timer alive longer after a click that never opened a
   menu.
+- DeepSeek's retry chain gives the dropdown ~900ms (6 × 150ms) to mount,
+  because its menu content arrives after an empty
+  `.ds-floating-position-wrapper` shell. On a slower machine the
+  injection silently no-ops and the menu has to be reopened; raising the
+  attempt count would widen that window at the cost of keeping a timer
+  alive longer after a click that never opened a menu.
 
 ## Revision History
 | Date | Commit | Description |
@@ -396,6 +419,7 @@ leaving the native menu.
 | 2026-12-22 | `<commit-hash>` | Renamed the four per-adapter selectors to describe the DOM node each one actually targets, since the old names were read as something else (`itemSelector` looked like "menu item" but is the menu *container*). `historySelector` → `leftSideNavSelector` (the whole left navigation panel, not a history list), `rowSelector` → `chatWrapperSelector` (a single chat row's wrapper; DeepSeek sets it equal to `chatLinkSelector` because its row *is* the anchor), `linkSelector` → `chatLinkSelector` (the chat anchor, whose `href` supplies the chat id), `itemSelector` → `nativeMenuSelector` (the native menu container our entry is appended into). No selector values changed and no behaviour changed. |
 | 2026-12-22 | `<commit-hash>` | Superseded the `init()` selector-health snapshot from the first row of this date, which was unusable on SPA platforms: at `document_idle` the sidebar is still rendering, so all seven selectors reported `DEAD` and the output could not distinguish "not rendered yet" from "no longer matches". `logSelectorHealth()` now runs from `initClickListener()` on every click (where the sidebar and transcript are fully mounted) and is no longer called from any adapter's `init()`. When `chatWrapperSelector` still matches, it also outlines the first matching row, so the chat link, the action button and the row wrapper can be re-keyed from one dump. The native menu is deliberately left out of that dump — it does not exist until opened, and a menu subtree is too large to paste into a report; `nativeMenuSelector` legitimately counts 0 at click time because the handler runs before the platform mounts its menu, and the real menu shape still comes from `scheduleMenuSnapshot()`. |
 | 2026-12-23 | — | Fixed "Add to Folder" not injecting on Claude's second sidebar design. The new design re-renders the chat row when its menu opens, remounting every node inside it, so the `click` event arrived after the pressed button had been replaced and carried `target=body` — no chat id, no injection. `initClickListener()` now resolves on `pointerdown` (whose target is still the live button, and which also fires for right-click where no `click` follows), keeps `click` as a keyboard-activation fallback (Enter/Space emit no `pointerdown`), and suppresses the trailing `click` when a pointerdown was seen within the last second so one press is handled once. Every row-level Claude selector is now declared twice (`...Old` / `...New`) and `applyDesignProfile()` copies the matching set into the fields the base class reads — the new design's row wrapper is `div[data-select-row-key^="chat:"]` / `div[data-pin-row^="chat:"]` and its sidebar is `nav[data-drag-side], nav.kf-nav`, while the chat link and the native menu container are unchanged. |
+| 2026-12-27 | `<commit-hash>` | Fixed "Add to Folder" no longer injecting on DeepSeek. The row menu now mounts asynchronously — an empty `.ds-floating-position-wrapper` shell appears first and its `.ds-dropdown-menu` content is filled in a beat later — so the single 50ms lookup in `createMenuItem()` ran before the menu existed and injection was skipped every time. `createMenuItem()` now retries up to 6 times at 150ms intervals before falling back to `logMenuDiagnostics()`; the selector itself is unchanged and still matches once the menu is mounted. |
 
 ## TODO
 - [ ] None currently.

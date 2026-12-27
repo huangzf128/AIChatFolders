@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-27
+
+### Fixed
+
+* Fixed "Add to Folder" not injecting on DeepSeek. The row menu now mounts asynchronously — an empty `.ds-floating-position-wrapper` shell appears first and its `.ds-dropdown-menu` content is filled in a beat later — so `DeepSeekAdapter.createMenuItem()`'s single 50ms lookup ran before the menu existed and injection was skipped on every click. The method now retries up to 6 times at 150ms intervals (~900ms), re-querying `nativeMenuSelector` until the menu appears, before falling back to `logMenuDiagnostics()`. The selector value is unchanged and still matches once the menu has mounted.
+
+### Changed
+
+* DeepSeek's menu diagnostics now also sample the menu later, because the 50ms probe was running before an asynchronously-mounted menu existed and reporting "nothing rendered to inspect" on a healthy page. `popupSnapshotSelector` gained the non-`dropdown` candidates (`[role="dialog"]`, `[role="listbox"]`, `[class*="popup"]`, `[class*="popper"]`, `[class*="overlay"]`, `[class*="floating"]`, `[class*="menu"]`), `logMenuDiagnostics()`'s probe list mirrors them, and the method schedules a second `scheduleMenuSnapshot(500)` so a late-mounted menu is still outlined.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added
